@@ -41,7 +41,9 @@ const state = {
   items: [],
   isSearchResult: false,
   catalogLoading: false,
-  tab: 'now',
+  tab: 'passes',
+  // The Sky column shows your satellites ('home') or one satellite ('detail').
+  skyView: 'home',
   report: null,
   plan: null,
   planError: null,
@@ -83,14 +85,19 @@ let skyBar = null;
 let selectionToken = 0;
 
 // Tab order matches the markup.
-const TABS = ['now', 'orbit', 'data', 'passes'];
-// The collapsible dossier sections and the tab each one sits in. A provider hears about a
-// satellite only when its section is opened. Scene locations are offered only for imaging satellites.
-const SECTIONS = { identity: 'now', radio: 'now', sees: 'data' };
+const TABS = ['passes', 'orbit', 'data'];
+// The collapsible dossier sections and where each one sits: a tab, or the "More" disclosure.
+// A provider hears about a satellite only when its section is opened. Scene locations are
+// offered only for imaging satellites.
+const SECTIONS = { identity: 'more', radio: 'more', sees: 'data' };
+
+function sectionShown(place) {
+  return place === 'more' ? byId('section-more').open : place === state.tab;
+}
 
 function openSections() {
   return Object.entries(SECTIONS)
-    .filter(([section, tab]) => tab === state.tab && byId(`section-${section}`).open && !byId(`section-${section}`).hidden)
+    .filter(([section, place]) => sectionShown(place) && byId(`section-${section}`).open && !byId(`section-${section}`).hidden)
     .map(([section]) => section);
 }
 
@@ -176,7 +183,7 @@ function addSatellite(id, name, { selectIt = true, frame = true } = {}) {
     return true;
   }
   if (state.tracked.size >= MAX_TRACKED) {
-    setCatalogStatus(`You can track up to ${MAX_TRACKED} satellites. Remove one to add another.`, 'is-warning');
+    setCatalogStatus(`You can follow up to ${MAX_TRACKED} satellites. Remove one to add another.`, 'is-warning');
     return false;
   }
   const entry = { id: key, name: name || `NORAD ${key}`, color: nextColor([...state.tracked.values()].map((item) => item.color)), track: null, error: null, loading: true, framePending: frame };
@@ -306,14 +313,14 @@ async function searchAllGroups(query) {
   state.isSearchResult = true;
   state.catalogLoading = true;
   renderCatalog();
-  setCatalogStatus('Searching every group. The first search can take up to a minute.');
+  setCatalogStatus('Searching every category. The first search can take up to a minute.');
   try {
     const result = await api.search(query);
     if (request !== catalogRequest) return;
     state.items = result.satellites ?? [];
     const partial = result.groups_covered < result.groups_total;
     setCatalogStatus(
-      partial ? `Searched ${result.groups_covered} of ${result.groups_total} groups, so more matches may exist.` : `${result.satellites.length} matches across all groups.`,
+      partial ? `Searched ${result.groups_covered} of ${result.groups_total} categories, so more matches may exist.` : `${result.satellites.length} matches across all categories.`,
       partial ? 'is-warning' : '',
     );
   } catch (error) {
@@ -353,18 +360,20 @@ function renderCatalog() {
     button.setAttribute('aria-pressed', String(isTracked));
     button.disabled = !isTracked && full;
     button.dataset.focus = `catalog:${id}`;
-    button.title = isTracked ? `Stop tracking ${item.name}` : full ? `You can track up to ${MAX_TRACKED} satellites` : `Track ${item.name}`;
+    // The catalog number stays searchable and shows on hover, but it is not part of the row.
+    button.title = `${isTracked ? `Remove ${item.name}` : full ? `You can follow up to ${MAX_TRACKED} satellites` : `Add ${item.name}`} (catalog number ${item.norad_id})`;
     const mark = element('span', 'catalog-mark');
     mark.append(icon(isTracked ? 'check' : 'plus'));
-    button.append(mark, element('span', 'catalog-name', item.name), element('span', 'catalog-id', item.norad_id));
+    button.append(mark, element('span', 'catalog-name', item.name));
     button.addEventListener('click', () => (isTracked ? removeSatellite(id) : addSatellite(id, item.name)));
     row.append(button);
     return row;
   }));
   if (matches.length > LIST_LIMIT) {
-    list.append(element('li', 'note', `Showing ${LIST_LIMIT} of ${matches.length}. Filter to narrow the list.`));
+    list.append(element('li', 'note', `Showing ${LIST_LIMIT} of ${matches.length}. Type more of the name to narrow the list.`));
   }
-  if (full) list.prepend(element('li', 'note', `You can track up to ${MAX_TRACKED} satellites. Remove one to add another.`));
+  if (!matches.length && query.trim() && !state.isSearchResult) list.append(element('li', 'note catalog-empty', `Nothing called “${query.trim()}” in ${groupPicker?.current() || 'this category'}.`));
+  if (full) list.prepend(element('li', 'note', `You can follow up to ${MAX_TRACKED} satellites. Remove one to add another.`));
   }, byId('filter-input'));
   renderCatalogActions(query);
 }
@@ -374,14 +383,17 @@ function renderCatalogActions(query) {
   actions.replaceChildren();
   const trimmed = query.trim();
   if (validId(trimmed) && !state.tracked.has(canonicalId(trimmed))) {
-    const direct = element('button', 'text-button', `Track NORAD ${canonicalId(trimmed)}`);
+    const direct = element('button', 'btn btn-block', `Add catalog number ${canonicalId(trimmed)}`);
+    direct.prepend(icon('plus'));
     direct.type = 'button';
     direct.disabled = state.tracked.size >= MAX_TRACKED;
     direct.addEventListener('click', () => addSatellite(trimmed));
     actions.append(direct);
   }
   if (trimmed && !state.isSearchResult) {
-    const all = element('button', 'text-button', 'Search all groups');
+    // Searching every category can mean many provider requests, so it runs only when asked.
+    const all = element('button', 'btn btn-block', `Search all categories for “${trimmed}”`);
+    all.prepend(icon('search'));
     all.type = 'button';
     all.addEventListener('click', () => searchAllGroups(trimmed));
     actions.append(all);
@@ -390,8 +402,9 @@ function renderCatalogActions(query) {
 
 function renderTracked() {
   const list = byId('tracked-list');
+  byId('tracked-count').textContent = state.tracked.size ? `${state.tracked.size} of ${MAX_TRACKED}` : '';
   if (!state.tracked.size) {
-    list.replaceChildren(element('li', 'note', 'Nothing yet. Pick a satellite below.'));
+    list.replaceChildren(element('li', 'note tracked-empty', 'Nothing here yet. Add a satellite to see when it passes over you.'));
     return;
   }
   keepFocus(list, () => list.replaceChildren(...[...state.tracked.values()].map((entry) => {
@@ -402,19 +415,24 @@ function renderTracked() {
     choose.dataset.focus = `tracked:${entry.id}`;
     const dot = element('span', 'dot');
     dot.style.setProperty('--color', entry.color);
-    choose.append(dot, element('span', 'tracked-name', entry.loading && !entry.track ? `${entry.name} · loading` : entry.name));
-    if (entry.error) choose.append(element('span', 'tracked-error', entry.error));
-    choose.addEventListener('click', () => select(entry.id));
+    const meta = trackedMeta(entry);
+    choose.append(dot, element('span', 'tracked-name', entry.name), element('span', `tracked-meta${meta.tone ? ` ${meta.tone}` : ''}`, meta.text));
+    const chevron = icon('chevron-right', 'icon tracked-chevron');
+    choose.append(chevron);
+    choose.addEventListener('click', () => {
+      select(entry.id);
+      showDetail(true);
+    });
     const remove = element('button', 'row-action');
     remove.append(icon('close'));
     remove.type = 'button';
-    remove.setAttribute('aria-label', `Stop tracking ${entry.name}`);
+    remove.setAttribute('aria-label', `Remove ${entry.name}`);
     remove.dataset.focus = `remove:${entry.id}`;
-    remove.title = `Stop tracking ${entry.name}`;
+    remove.title = `Remove ${entry.name}`;
     remove.addEventListener('click', () => removeSatellite(entry.id));
     row.append(choose, remove);
     if (entry.error) {
-      const retry = element('button', 'text-button tracked-retry', 'Try again');
+      const retry = element('button', 'btn btn-sm tracked-retry', 'Try again');
       retry.type = 'button';
       retry.dataset.focus = `retry:${entry.id}`;
       retry.setAttribute('aria-label', `Try loading ${entry.name} again`);
@@ -422,7 +440,14 @@ function renderTracked() {
       row.append(retry);
     }
     return row;
-  })), byId('filter-input'));
+  })), byId('add-satellite'));
+}
+
+// The line under each satellite on the Sky home: its next visible pass in words.
+function trackedMeta(entry) {
+  if (entry.error) return { text: entry.error, tone: 'is-error' };
+  if (entry.loading && !entry.track) return { text: 'Fetching its orbit…' };
+  return { text: '' };
 }
 
 // Inspector
@@ -485,6 +510,26 @@ function renderNow() {
   note.className = `note${Math.abs(age) > 3 || entry.warnings?.length ? ' is-warning' : ''}`;
 }
 
+// The satellite header's status in words. It runs with the readouts, and only rewrites
+// text that changed, so it neither flickers nor floods assistive technology.
+function renderLiveStatus() {
+  const node = byId('selected-status');
+  const entry = selectedEntry();
+  const samples = entry?.track?.samples;
+  let text = '';
+  if (!samples?.length) {
+    text = entry?.loading ? 'Fetching its orbit…' : '';
+  } else if (state.time <= Date.parse(samples.at(-1).time) + 60000) {
+    const time = clamp(state.time, Date.parse(samples[0].time), Date.parse(samples.at(-1).time));
+    const point = sampleAt(samples, time);
+    const parts = [`${Math.round(point.altitude_km).toLocaleString('en-GB')} km up`, sunlitAt(samples, time) ? 'in sunlight' : 'in Earth’s shadow'];
+    const look = entry.lookStale ? null : lookAt(samples, time);
+    if (look) parts.push(look.elevation > 0 ? `above your horizon, ${compassWord(look.azimuth)}` : 'below your horizon');
+    text = parts.join(' · ');
+  }
+  if (node.textContent !== text) node.textContent = text;
+}
+
 // The line follows the marker, so it updates with the scene rather than the readouts.
 function updateSightLine() {
   const entry = selectedEntry();
@@ -495,13 +540,13 @@ function updateSightLine() {
 
 function locationPrompt(container) {
   const box = element('div', 'pass-summary');
-  box.append(element('strong', '', 'Where are you?'), element('span', '', 'Set your location to see when this satellite passes overhead.'));
-  container.append(box);
-  const button = element('button', 'text-button', 'Set location');
+  box.append(element('strong', '', 'When can you see it?'), element('span', '', 'Set your location to see when it passes over you and where to look.'));
+  const button = element('button', 'btn btn-primary location-prompt', 'Set your location');
   button.type = 'button';
-  button.style.marginTop = '10px';
+  button.prepend(icon('pin'));
   button.addEventListener('click', openObserverDialog);
-  container.append(button);
+  box.append(button);
+  container.append(box);
 }
 
 // Shown beside every viewing window: the estimate is geometric only.
@@ -734,6 +779,7 @@ async function refreshReport() {
     state.report = { error: providerMessage(error.message) };
   }
   renderOrbit();
+  renderWhat();
 }
 
 // Lessons about this orbit, offered under the explanation. A newer render wins.
@@ -828,13 +874,45 @@ function renderOrbit() {
 function renderInspector() {
   const entry = selectedEntry();
   byId('selected-name').textContent = entry?.name ?? 'No satellite';
-  byId('selected-id').textContent = entry ? `NORAD ${entry.id}` : '';
+  byId('selected-id').textContent = entry ? `Catalog number (NORAD ID) ${entry.id}` : '';
   byId('selected-swatch').style.setProperty('--color', entry?.color ?? 'transparent');
   document.title = entry ? `${entry.name} · Khonsu` : 'Khonsu';
+  if (!entry && state.skyView === 'detail') showHome();
+  renderWhat();
+  renderLiveStatus();
   renderNow();
   renderPasses();
   renderOrbit();
   renderHeadline();
+}
+
+// The header's "what it is": the first sourced sentence about the satellite when Khonsu
+// describes it, otherwise its orbit type. Rewritten only when the text changes.
+let whatToken = 0;
+function renderWhat() {
+  const node = byId('selected-what');
+  const entry = selectedEntry();
+  const token = ++whatToken;
+  const paint = (key, fill) => {
+    if (node.dataset.key === key) return;
+    node.dataset.key = key;
+    node.replaceChildren();
+    fill();
+  };
+  if (!entry) {
+    paint('', () => {});
+    return;
+  }
+  const chips = explanationView(state.report?.data?.orbit?.explanation)?.chips ?? [];
+  if (node.dataset.key?.startsWith(`${entry.id}:described`)) return;
+  paint(`${entry.id}:${chips.join(',')}`, () => { node.textContent = chips.join(' · '); });
+  dataTab?.describe(entry.id).then((item) => {
+    if (token !== whatToken || !item) return;
+    paint(`${entry.id}:described`, () => {
+      node.append(item.text);
+      appendSources(element, node, item.sources);
+    });
+  });
 }
 
 function renderHeadline() {
@@ -893,10 +971,12 @@ function renderStatus() {
 
 function renderObserverLabel() {
   const button = byId('observer-open');
+  const place = state.observer ? `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}` : '';
   button.classList.toggle('is-set', Boolean(state.observer));
-  byId('observer-label').textContent = state.observer
-    ? `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}`
-    : 'Set location';
+  button.setAttribute('aria-label', state.observer ? `Your location: ${place}. Change it` : 'Set your location');
+  byId('observer-label').textContent = place || 'Set your location';
+  byId('home-location-label').textContent = state.observer ? `From ${place}` : 'Set your location to see passes';
+  byId('home-location').classList.toggle('is-unset', !state.observer);
 }
 
 // Timeline
@@ -921,6 +1001,7 @@ function setLive(value) {
 
 function setPlaying(value) {
   state.playing = value;
+  if (value) setTimelineOpen(true);
   const button = byId('play-button');
   setIcon(button, value ? 'pause' : 'play');
   const label = value ? 'Pause timeline' : 'Play timeline';
@@ -1021,7 +1102,8 @@ function frame(timestamp, previous) {
     if (timestamp - lastDomUpdate > 250) {
       lastDomUpdate = timestamp;
       renderTimeline();
-      if (state.tab === 'now') renderNow();
+      if (state.skyView === 'detail') renderLiveStatus();
+      if (byId('section-more').open) renderNow();
     }
     if (timestamp - lastCountdown > COUNTDOWN_REFRESH_MS) {
       lastCountdown = timestamp;
@@ -1053,6 +1135,8 @@ function saveObserver(observer) {
   reloadAllTracks();
   renderInspector();
   refreshPlan(true);
+  // Turn the globe to the new location, unless a lesson has placed the camera.
+  if (observer && !lessonPlayer?.holdsCamera()) faceGlobe(observer.lat, observer.lon);
 }
 
 function openObserverDialog() {
@@ -1061,12 +1145,13 @@ function openObserverDialog() {
   byId('observer-lon').value = state.observer?.lon ?? '';
   byId('observer-alt').value = state.observer?.alt || '';
   byId('observer-error').textContent = '';
+  byId('observer-found').textContent = '';
+  byId('observer-locate').disabled = false;
   byId('observer-dialog').showModal();
 }
 
 function setPicking(value) {
   byId('pick-hint').hidden = !value;
-  byId('headline').hidden = value || !byId('lesson-card').hidden;
   globe?.setPicking(value);
 }
 
@@ -1094,7 +1179,7 @@ function renderDataCategories(categories) {
   byId('data-categories').replaceChildren(...categories.map((category) => {
     const section = element('section', 'data-category');
     section.append(element('h3', null, category.title), element('p', 'note', category.description));
-    if (category.id === 'earth-imagery') section.append(element('p', 'note', 'Choose pictures with the Layers button on the globe.'));
+    if (category.id === 'earth-imagery') section.append(element('p', 'note', 'Choose pictures in Earth mode.'));
     for (const source of category.sources) {
       const row = element('div', 'data-source');
       const link = element('a', null, source.name);
@@ -1140,23 +1225,6 @@ async function openDataDialog() {
   if (!sources.live_data) statusNote.textContent = 'Live data is off while serving a local file, so no provider requests are made.';
 }
 
-// Dismiss Layers before a lesson, including when focus has moved back to the globe.
-function wireLayersPanel() {
-  const button = byId('layers-open');
-  const panel = byId('layers-panel');
-  const setOpen = (open) => {
-    panel.hidden = !open;
-    button.setAttribute('aria-expanded', String(open));
-  };
-  button.addEventListener('click', () => setOpen(panel.hidden));
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || panel.hidden || !byId('sky-popover').hidden || document.querySelector('dialog[open]')) return;
-    event.preventDefault();
-    setOpen(false);
-    button.focus();
-  });
-}
-
 // Lessons that turn the camera themselves ask for the new satellite not to be framed.
 function showSatellite(id, { frame = false } = {}) {
   const key = canonicalId(id);
@@ -1177,15 +1245,19 @@ function faceGlobe(lat, lon, distance = null) {
   setFollow(false);
 }
 
-// Catalog, Learn and the lesson share one column, never the globe's surface.
+// Sky, Earth, Learn and the lesson share one column, never the globe's surface.
+// readingColumn is 'catalog' (Sky), 'earth', 'learn' or 'lesson'.
 function renderReadingColumn() {
   const hasLesson = !byId('lesson-card').hidden;
   if (readingColumn === 'lesson' && !hasLesson) readingColumn = 'catalog';
   byId('catalog-panel').hidden = readingColumn !== 'catalog';
+  byId('layers-panel').hidden = readingColumn !== 'earth';
   byId('learn-panel').hidden = readingColumn !== 'learn';
   byId('lesson-panel').hidden = readingColumn !== 'lesson';
   byId('lesson-resume').hidden = !hasLesson || readingColumn === 'lesson';
-  byId('learn-open').setAttribute('aria-pressed', String(readingColumn === 'learn'));
+  byId('mode-sky').setAttribute('aria-current', String(readingColumn === 'catalog'));
+  byId('layers-open').setAttribute('aria-current', String(readingColumn === 'earth'));
+  byId('learn-open').setAttribute('aria-current', String(readingColumn === 'learn'));
 }
 
 function setLearnOpen(open) {
@@ -1193,18 +1265,29 @@ function setLearnOpen(open) {
   renderReadingColumn();
   if (open) {
     learnHub.render();
-    if (window.matchMedia('(max-width: 1040px)').matches) {
+    if (window.matchMedia('(max-width: 699px)').matches) {
       byId('learn-title')?.focus({ preventScroll: true });
       byId('learn-panel').scrollIntoView({ block: 'start', behavior: 'instant' });
     }
   }
 }
 
+// Earth mode holds the globe's pictures. Leaving it returns to the lesson or to Sky.
+function setEarthOpen(open) {
+  readingColumn = open ? 'earth' : byId('lesson-card').hidden ? 'catalog' : 'lesson';
+  renderReadingColumn();
+}
+
+function showSky() {
+  readingColumn = 'catalog';
+  renderReadingColumn();
+}
+
 function revealLesson() {
   readingColumn = 'lesson';
   renderReadingColumn();
   byId('lesson-title')?.focus({ preventScroll: true });
-  if (window.matchMedia('(max-width: 1040px)').matches) {
+  if (window.matchMedia('(max-width: 699px)').matches) {
     document.querySelector('.viewport').scrollIntoView({ block: 'start', behavior: 'instant' });
   }
 }
@@ -1217,11 +1300,17 @@ async function startLesson(id, step = 0) {
 
 function lessonChanged() {
   const active = !byId('lesson-card').hidden;
-  byId('headline').hidden = active || !byId('pick-hint').hidden;
   readingColumn = active ? 'lesson' : lessonReturnColumn;
   renderReadingColumn();
   if (!active && readingColumn === 'learn') learnHub.render();
   syncUrl();
+}
+
+// Transient controls that dismiss themselves on Escape before any column does.
+const TRANSIENTS = ['pick-hint', 'sky-popover', 'group-popover', 'search-popover', 'menu-popover'];
+
+function transientOpen() {
+  return Boolean(document.querySelector('dialog[open]')) || TRANSIENTS.some((id) => !byId(id).hidden && !byId(id).closest('[hidden]'));
 }
 
 function wireLearn() {
@@ -1229,8 +1318,8 @@ function wireLearn() {
   byId('lesson-resume').addEventListener('click', revealLesson);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-    // Let native dialogs, location picking and transient controls dismiss themselves first.
-    if (document.querySelector('dialog[open]') || ['pick-hint', 'layers-panel', 'sky-popover', 'group-popover'].some((id) => !byId(id).hidden && !byId(id).closest('[hidden]'))) return;
+    // Let native dialogs, location picking, popovers and Earth dismiss themselves first.
+    if (transientOpen() || !byId('layers-panel').hidden) return;
     if (readingColumn === 'learn') {
       event.preventDefault();
       setLearnOpen(false);
@@ -1238,17 +1327,58 @@ function wireLearn() {
     } else if (!byId('lesson-card').hidden) {
       event.preventDefault();
       lessonPlayer.stop();
+    } else if (readingColumn === 'catalog' && state.skyView === 'detail') {
+      event.preventDefault();
+      showHome(true);
     }
   });
 }
 
+// Earth closes on Escape before Learn or a lesson, including when focus is on the globe.
+function wireLayersPanel() {
+  const button = byId('layers-open');
+  const panel = byId('layers-panel');
+  button.addEventListener('click', () => setEarthOpen(panel.hidden));
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || panel.hidden || transientOpen()) return;
+    event.preventDefault();
+    setEarthOpen(false);
+    button.focus();
+  });
+}
+
+// Sky shows your satellites, or one satellite in detail.
+function showDetail(focus = false) {
+  state.skyView = 'detail';
+  byId('home-view').hidden = true;
+  byId('detail-view').hidden = false;
+  if (readingColumn !== 'catalog') showSky();
+  renderLiveStatus();
+  if (state.tab === 'passes') refreshPlan();
+  if (focus) byId('selected-name').focus({ preventScroll: true });
+}
+
+function showHome(focus = false) {
+  const from = state.selected;
+  state.skyView = 'home';
+  byId('detail-view').hidden = true;
+  byId('home-view').hidden = false;
+  if (!focus) return;
+  const row = [...byId('tracked-list').querySelectorAll('[data-focus]')].find((node) => node.dataset.focus === `tracked:${from}`);
+  (row ?? byId('catalog-title')).focus({ preventScroll: true });
+}
+
 function wireDataDialog() {
   const dialog = byId('data-dialog');
-  byId('data-open').addEventListener('click', openDataDialog);
+  byId('data-open').addEventListener('click', () => {
+    setMenuOpen(false, false);
+    openDataDialog();
+  });
   byId('data-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     dataRequest += 1;
-    byId('data-open').focus();
+    // The menu that held the button is closed, so focus returns to its toggle.
+    byId('menu-open').focus();
   });
 }
 
@@ -1274,20 +1404,36 @@ function wireObserver() {
     saveObserver(parsed.observer);
     dialog.close();
   });
-  byId('observer-locate').addEventListener('click', () => {
+  // The primary action: one press asks the browser, and a shared location is saved at once.
+  const locate = byId('observer-locate');
+  locate.addEventListener('click', () => {
     const errorNode = byId('observer-error');
+    const found = byId('observer-found');
     if (!navigator.geolocation) {
-      errorNode.textContent = 'This browser cannot share a location. Enter it instead.';
+      errorNode.textContent = 'This browser cannot share a location. Pick it on the globe or enter coordinates instead.';
+      byId('observer-coordinates').open = true;
       return;
     }
     errorNode.textContent = '';
+    found.textContent = 'Asking your browser…';
+    locate.disabled = true;
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        byId('observer-lat').value = coords.latitude.toFixed(4);
-        byId('observer-lon').value = coords.longitude.toFixed(4);
+        locate.disabled = false;
+        found.textContent = '';
+        const parsed = parseObserver({ lat: coords.latitude.toFixed(4), lon: coords.longitude.toFixed(4), alt: byId('observer-alt').value });
+        if (parsed.error) {
+          errorNode.textContent = parsed.error;
+          return;
+        }
+        saveObserver(parsed.observer);
+        if (dialog.open) dialog.close();
       },
       () => {
-        errorNode.textContent = 'The browser did not share a location. Enter it instead.';
+        locate.disabled = false;
+        found.textContent = '';
+        errorNode.textContent = 'The browser did not share a location. Pick it on the globe or enter coordinates instead.';
+        byId('observer-coordinates').open = true;
       },
       { timeout: 10000 },
     );
@@ -1355,23 +1501,62 @@ function wireControls() {
     renderTimeline();
     renderNow();
   });
-  const zone = byId('zone-toggle');
   const renderZone = () => {
-    zone.textContent = state.utc ? 'UTC' : 'Local time';
-    zone.setAttribute('aria-pressed', String(state.utc));
+    byId('zone-local').setAttribute('aria-pressed', String(!state.utc));
+    byId('zone-utc').setAttribute('aria-pressed', String(state.utc));
   };
   renderZone();
-  zone.addEventListener('click', () => {
-    state.utc = !state.utc;
+  const setZone = (utc) => {
+    if (state.utc === utc) return;
+    state.utc = utc;
     storage.setItem('khonsu.utc', state.utc ? '1' : '0');
     renderZone();
     renderSliderLabels();
     renderTimeline();
     renderInspector();
+    renderTracked();
     renderStatus();
     // Scene times are the only dossier text that depends on the zone. This reuses the saved response.
     if (openSections().includes('sees')) dossier.open('sees');
+  };
+  byId('zone-local').addEventListener('click', () => setZone(false));
+  byId('zone-utc').addEventListener('click', () => setZone(true));
+  wireMenu();
+  wireSearch();
+  byId('mode-sky').addEventListener('click', () => {
+    if (readingColumn === 'catalog' && state.skyView === 'detail') showHome();
+    showSky();
   });
+  byId('home-location').addEventListener('click', openObserverDialog);
+  byId('add-satellite').addEventListener('click', () => {
+    setSearchOpen(true);
+    byId('filter-input').focus();
+  });
+  byId('detail-back').addEventListener('click', () => showHome(true));
+  byId('detail-frame').addEventListener('click', () => globe?.home());
+  byId('detail-follow').addEventListener('click', () => setFollow(byId('detail-follow').getAttribute('aria-pressed') !== 'true'));
+  byId('detail-remove').addEventListener('click', () => {
+    const id = state.selected;
+    if (!id) return;
+    showHome();
+    removeSatellite(id);
+    byId('catalog-title').focus({ preventScroll: true });
+  });
+  // Live position readouts only run while their section is open.
+  byId('section-more').addEventListener('toggle', (event) => {
+    if (!event.target.open) return;
+    renderNow();
+    for (const section of openSections()) dossier.open(section);
+  });
+  const sheet = byId('sheet-toggle');
+  sheet.addEventListener('click', () => {
+    const full = document.querySelector('.app').classList.toggle('is-sheet-full');
+    sheet.setAttribute('aria-expanded', String(full));
+    sheet.setAttribute('aria-label', full ? 'Shrink the panel' : 'Expand the panel');
+    sheet.title = sheet.getAttribute('aria-label');
+  });
+  const timeline = byId('timeline');
+  byId('time-toggle').addEventListener('click', () => setTimelineOpen(timeline.classList.contains('is-collapsed')));
   groupPicker = createGroupPicker({
     element,
     button: byId('group-button'),
@@ -1384,6 +1569,7 @@ function wireControls() {
     },
   });
   byId('filter-input').addEventListener('input', () => {
+    setSearchOpen(true);
     if (state.isSearchResult) {
       loadGroup(groupPicker.current());
       return;
@@ -1399,7 +1585,74 @@ function wireControls() {
 
 function setFollow(value) {
   byId('camera-follow').setAttribute('aria-pressed', String(value));
+  byId('detail-follow').setAttribute('aria-pressed', String(value));
   globe?.setFollowing(value);
+}
+
+// The timeline folds into a small pill. Playback opens it, so the controls are in view.
+function setTimelineOpen(open) {
+  const toggle = byId('time-toggle');
+  byId('timeline').classList.toggle('is-collapsed', !open);
+  toggle.setAttribute('aria-expanded', String(open));
+  const label = open ? 'Hide the timeline' : 'Show the timeline';
+  toggle.setAttribute('aria-label', label);
+  toggle.title = label;
+  setIcon(toggle, open ? 'chevron-down' : 'chevron-up');
+}
+
+// The search field's results: the chosen category filtered as you type, with every
+// category searched only on request.
+function setSearchOpen(open) {
+  const popover = byId('search-popover');
+  if (popover.hidden === !open) return;
+  popover.hidden = !open;
+  byId('filter-input').setAttribute('aria-expanded', String(open));
+  if (open) renderCatalog();
+  else groupPicker?.close(false);
+}
+
+function wireSearch() {
+  const input = byId('filter-input');
+  const search = byId('search');
+  input.addEventListener('focus', () => setSearchOpen(true));
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && input.value.trim() && !state.isSearchResult) {
+      // Enter adds the only match, or searches every category when the chosen one has none.
+      const matches = filterSatellites(state.items, input.value);
+      if (matches.length === 1) addSatellite(canonicalId(matches[0].norad_id), matches[0].name);
+      else if (!matches.length && !validId(input.value.trim())) searchAllGroups(input.value.trim());
+    }
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!byId('search-popover').hidden && !search.contains(event.target) && !byId('add-satellite').contains(event.target)) setSearchOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || byId('search-popover').hidden || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    setSearchOpen(false);
+    input.focus();
+  });
+}
+
+function setMenuOpen(open, returnFocus = true) {
+  const popover = byId('menu-popover');
+  popover.hidden = !open;
+  byId('menu-open').setAttribute('aria-expanded', String(open));
+  if (open) byId(state.utc ? 'zone-utc' : 'zone-local').focus();
+  else if (returnFocus) byId('menu-open').focus();
+}
+
+function wireMenu() {
+  const button = byId('menu-open');
+  button.addEventListener('click', () => setMenuOpen(byId('menu-popover').hidden));
+  document.addEventListener('pointerdown', (event) => {
+    if (!byId('menu-popover').hidden && !event.target.closest?.('.menu')) setMenuOpen(false, false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || byId('menu-popover').hidden) return;
+    event.preventDefault();
+    setMenuOpen(false);
+  });
 }
 
 // Scene rows call these. Both are safe without WebGL, when there is no globe.
@@ -1455,7 +1708,7 @@ async function start() {
       if (event.target.open) dossier.open(section);
     });
   }
-  const resizers = createResizers({ root: document.querySelector('.app'), handles: { catalog: byId('resize-catalog'), inspector: byId('resize-inspector') }, storage });
+  const resizers = createResizers({ root: document.querySelector('.app'), handles: { catalog: byId('resize-catalog') }, storage });
   window.addEventListener('resize', () => resizers.fit());
   lessonPlayer = createLessonPlayer({
     api,
@@ -1472,6 +1725,7 @@ async function start() {
     browseSatellites() {
       readingColumn = 'catalog';
       renderReadingColumn();
+      showHome();
       byId('catalog-title').focus();
     },
     onChange: lessonChanged,
@@ -1498,8 +1752,15 @@ async function start() {
         openObserverDialog();
         byId('observer-lat').value = point.lat.toFixed(4);
         byId('observer-lon').value = point.lon.toFixed(4);
+        byId('observer-coordinates').open = true;
+        byId('observer-found').textContent = `Picked ${shortCoordinate(point.lat, 'N', 'S')}, ${shortCoordinate(point.lon, 'E', 'W')}. Save to use it.`;
+        byId('observer-save').focus();
       },
-      onSelect: (id) => select(id),
+      onSelect(id) {
+        select(id);
+        // Picking a satellite on the globe opens it, unless a lesson holds the column.
+        if (readingColumn === 'catalog') showDetail();
+      },
     });
     globe.setObserver(state.observer);
     globe.onContextChange(
@@ -1512,7 +1773,7 @@ async function start() {
     globe = null;
     console.error(error);
     sceneFailure('3D rendering is unavailable, so the globe is hidden. Enable WebGL in your browser and reload. Satellite details and passes still work.');
-    for (const id of ['camera-follow', 'camera-home', 'zoom-in', 'zoom-out']) byId(id).disabled = true;
+    for (const id of ['camera-follow', 'camera-home', 'zoom-in', 'zoom-out', 'detail-follow', 'detail-frame']) byId(id).disabled = true;
   }
   // Created after the globe, which may be null. With no globe the panel says the layers are off.
   const layers = createLayers({

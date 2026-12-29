@@ -1,6 +1,6 @@
 import { imageryLegend } from './imagerylegend.js';
 
-// The Layers panel: one base picture, any number of near-live cloud layers and an aurora estimate,
+// Earth mode: preset cards first, then the full form under "Customise layers": one base picture, any number of near-live cloud layers and an aurora estimate,
 // or one "what satellites measure" view, which replaces the clouds while it is on. Choices are
 // saved in storage and sent to the globe; the credit line names what is showing.
 
@@ -29,6 +29,8 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
   const overlayInputs = new Map();
   const viewInputs = new Map();
   const ui = {};
+  // Preset cards and whether each matches the current stack.
+  const presetButtons = [];
   let layers = [];
   let byId = new Map();
   let active = false;
@@ -210,6 +212,7 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
     ui.slider.value = String(auroraKp() ?? 0);
     ui.kpNote.textContent = auroraNote();
     ui.back.hidden = state.tried === null;
+    for (const [button, isOn] of presetButtons) button.setAttribute('aria-pressed', String(isOn()));
   }
 
   function choiceRow({ type, name, value, title, note = null, warn = false }) {
@@ -229,6 +232,12 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
     return { label, input, warning };
   }
 
+  const sameIds = (a, b) => a.length === b.length && a.every((id, index) => id === b[index]);
+  const PRESET_INFO = {
+    'Plain globe': { note: 'Land outlines only, with no pictures.', swatch: '', isOn: () => !state.base && !state.overlays.length && !state.view },
+    'Clouds now': { note: 'A recent true-colour Earth with near-live clouds.', swatch: 'is-clouds', isOn: () => Boolean(state.base) && state.base === trueColor() && state.overlays.length > 0 && sameIds(state.overlays, cloudIds()) && !state.view },
+    'Daily Earth': { note: 'A recent true-colour picture of the whole planet.', swatch: 'is-daily', isOn: () => Boolean(state.base) && state.base === trueColor() && !state.overlays.length && !state.view },
+  };
   const PRESETS = [
     ['Clouds now', () => {
       state.base = trueColor();
@@ -237,14 +246,14 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
       state.viewDate = '';
       state.viewBox = null;
     }],
-    ['Recent daily Earth', () => {
+    ['Daily Earth', () => {
       state.base = trueColor();
       state.overlays = [];
       state.view = '';
       state.viewDate = '';
       state.viewBox = null;
     }],
-    ['Plain', () => {
+    ['Plain globe', () => {
       state.base = '';
       state.overlays = [];
       state.view = '';
@@ -297,7 +306,7 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
     }
 
     const viewGroup = element('fieldset', 'layer-group', null);
-    viewGroup.append(element('legend', null, 'What satellites measure'));
+    viewGroup.append(element('legend', null, "One instrument's view"));
     const noView = choiceRow({ type: 'radio', name: 'layer-view', value: '', title: 'None' });
     noView.input.addEventListener('change', () => {
       if (!noView.input.checked) return;
@@ -361,16 +370,48 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
       globe.setAurora(auroraKp());
     });
 
-    const presets = element('div', 'layer-presets', null);
-    presets.append(...PRESETS.map(([title, change]) => {
+    presetButtons.length = 0;
+    const card = (title, note, swatch, isOn, onClick) => {
+      const item = element('li', 'preset', null);
+      const mark = element('span', `preset-swatch${swatch ? ` ${swatch}` : ''}`, null);
+      mark.setAttribute('aria-hidden', 'true');
       const button = element('button', null, title);
       button.setAttribute('type', 'button');
-      button.addEventListener('click', () => {
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', onClick);
+      item.append(mark, button);
+      if (note) item.append(element('span', 'preset-note', note));
+      presetButtons.push([button, isOn]);
+      return item;
+    };
+    const firstSentence = (text) => String(text ?? '').split(/(?<=\.)\s/)[0];
+    const presets = element('ul', 'presets', null);
+    presets.setAttribute('aria-label', 'Pictures of Earth');
+    for (const title of ['Plain globe', 'Clouds now', 'Daily Earth']) {
+      const change = PRESETS.find(([name]) => name === title)[1];
+      const info = PRESET_INFO[title];
+      presets.append(card(title, info.note, info.swatch, info.isOn, () => {
         change();
         commit();
-      });
-      return button;
+      }));
+    }
+    presets.append(card('Aurora', "A rough oval from NOAA's Kp index, not a forecast.", 'is-aurora', () => state.aurora, () => {
+      state.aurora = !state.aurora;
+      if (!state.aurora) state.tried = null;
+      commit();
     }));
+    const viewCards = element('ul', 'presets', null);
+    viewCards.setAttribute('aria-label', "One instrument's view");
+    for (const layer of views()) {
+      viewCards.append(card(layer.name, firstSentence(layer.description), 'is-view', () => state.view === layer.id, () => {
+        const on = state.view === layer.id;
+        state.view = on ? '' : layer.id;
+        state.viewDate = '';
+        state.viewBox = null;
+        if (!on && layer.transparent === true && !state.base) state.base = trueColor();
+        commit();
+      }));
+    }
 
     ui.aurora = aurora.input;
     ui.slider = slider;
@@ -380,7 +421,11 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
 
     const groups = [baseGroup, cloudGroup];
     if (views().length) groups.push(viewGroup);
-    panel.replaceChildren(element('h2', 'eyebrow', 'Layers'), ...groups, overlayGroup, presets);
+    const customise = element('details', 'disclosure customise', null);
+    customise.append(element('summary', null, 'Customise layers'), ...groups, overlayGroup);
+    const nodes = [element('h2', 'view-title', 'Earth'), element('p', 'earth-intro', 'Choose what the globe shows. Each picture is dated in the corner of the globe.'), presets];
+    if (views().length) nodes.push(element('h3', 'section-label preset-group-title', "One instrument's view"), viewCards);
+    panel.replaceChildren(...nodes, customise);
   }
 
   async function start() {
@@ -395,7 +440,7 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
     } catch {
       data = null;
     }
-    const heading = element('h2', 'eyebrow', 'Layers');
+    const heading = element('h2', 'view-title', 'Earth');
     if (!data) {
       panel.replaceChildren(heading, element('p', 'note', LIST_FAILED));
       credit.hidden = true;

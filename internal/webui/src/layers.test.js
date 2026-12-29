@@ -185,7 +185,7 @@ test('the default makes no image request', async () => {
   assert.deepEqual(globe.calls.aurora, []);
   assert.deepEqual(head.urls, []);
   assert.equal(credit.hidden, true);
-  assert.equal(panel.children[0].textContent, 'Layers');
+  assert.equal(panel.children[0].textContent, 'Earth');
   assert.deepEqual(layers.selection(), { base: '', overlays: [], view: '', aurora: false });
 });
 
@@ -213,13 +213,13 @@ test('presets set the expected stacks and save them', async () => {
   assert.equal(overlay(panel, 'goes-west').checked, true);
   assert.deepEqual(JSON.parse(store.data.get('khonsu.layers')), { base: 'true-color', overlays: ['goes-east', 'goes-west', 'himawari'], view: '', aurora: false });
 
-  dispatch(button(panel, 'Recent daily Earth'), 'click');
+  dispatch(button(panel, 'Daily Earth'), 'click');
   await flush();
   assert.deepEqual(layers.selection(), { base: 'true-color', overlays: [], view: '', aurora: false });
   assert.deepEqual(globe.calls.layers.at(-1), ['true-color']);
   assert.equal(overlay(panel, 'goes-east').checked, false);
 
-  dispatch(button(panel, 'Plain'), 'click');
+  dispatch(button(panel, 'Plain globe'), 'click');
   await flush();
   assert.deepEqual(layers.selection(), { base: '', overlays: [], view: '', aurora: false });
   assert.deepEqual(globe.calls.layers.at(-1), []);
@@ -421,7 +421,7 @@ test('views have their own group and stay out of the everyday choices', async ()
   assert.equal(overlay(started.panel, 'goes-east-infrared'), null);
   assert.ok(view(started.panel, 'night-lights'));
   assert.ok(view(started.panel, ''));
-  assert.ok(find(started.panel, (node) => node.tagName === 'legend' && node.textContent === 'What satellites measure'));
+  assert.ok(find(started.panel, (node) => node.tagName === 'legend' && node.textContent === "One instrument's view"));
 });
 
 test('show() replaces the clouds with one view, and presets clear it', async () => {

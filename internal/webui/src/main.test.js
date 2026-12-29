@@ -40,10 +40,14 @@ test('satellite labels face inward rather than clipping into the camera tools', 
   assert.equal(label.hidden, true);
 });
 
+const TRANSIENT_IDS = ['pick-hint', 'sky-popover', 'group-popover', 'search-popover', 'menu-popover'];
+
 function readingApp({ mobile = false } = {}) {
-  const nodes = Object.fromEntries(['catalog-panel', 'learn-panel', 'lesson-panel', 'lesson-card', 'lesson-resume', 'learn-open', 'lesson-title', 'headline', 'pick-hint', 'layers-panel', 'sky-popover', 'group-popover', 'layers-open'].map((id) => [id, {
-    hidden: !['catalog-panel', 'learn-open', 'layers-open', 'headline'].includes(id), attributes: {}, listeners: {},
+  const visible = ['catalog-panel', 'learn-open', 'layers-open', 'mode-sky', 'home-view', 'catalog-title', 'tracked-list'];
+  const nodes = Object.fromEntries(['catalog-panel', 'learn-panel', 'lesson-panel', 'lesson-card', 'lesson-resume', 'learn-open', 'lesson-title', 'layers-panel', 'layers-open', 'mode-sky', 'home-view', 'detail-view', 'catalog-title', 'tracked-list', ...TRANSIENT_IDS].map((id) => [id, {
+    hidden: !visible.includes(id), attributes: {}, listeners: {},
     closest() { return null; },
+    querySelectorAll() { return []; },
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(name, callback) { this.listeners[name] = callback; },
     focus() { focused = id; },
@@ -51,8 +55,9 @@ function readingApp({ mobile = false } = {}) {
   }]));
   let focused = null, scrolls = 0, stops = 0, renders = 0, dialog = null;
   const keys = [];
-  const app = actualFunctions(['renderReadingColumn', 'setLearnOpen', 'revealLesson', 'startLesson', 'lessonChanged', 'wireLearn', 'wireLayersPanel'], {
-    byId: (id) => nodes[id], syncUrl() {},
+  const state = { skyView: 'home', selected: null };
+  const app = actualFunctions(['renderReadingColumn', 'setLearnOpen', 'setEarthOpen', 'revealLesson', 'startLesson', 'lessonChanged', 'transientOpen', 'wireLearn', 'wireLayersPanel', 'showHome'], {
+    byId: (id) => nodes[id], syncUrl() {}, state,
     learnHub: { render() { renders += 1; } },
     lessonPlayer: {
       async start() { nodes['lesson-card'].hidden = false; app.lessonChanged(); },
@@ -63,10 +68,10 @@ function readingApp({ mobile = false } = {}) {
       querySelector: (selector) => selector === 'dialog[open]' ? dialog : { scrollIntoView() { scrolls += 1; } },
       addEventListener: (name, callback) => { if (name === 'keydown') keys.push(callback); },
     },
-  }, ['readingColumn', 'lessonReturnColumn'].map((name) => source.match(new RegExp(`^let ${name} = .*`, 'm'))[0]).join('\n'));
+  }, [...['readingColumn', 'lessonReturnColumn'].map((name) => source.match(new RegExp(`^let ${name} = .*`, 'm'))[0]), source.match(/^const TRANSIENTS = .*$/m)[0]].join('\n'));
   app.wireLearn();
   app.wireLayersPanel();
-  return { app, nodes, focused: () => focused, scrolls: () => scrolls, stops: () => stops, renders: () => renders,
+  return { app, nodes, state, focused: () => focused, scrolls: () => scrolls, stops: () => stops, renders: () => renders,
     dialog: (value) => { dialog = value; },
     escape(prevented = false) {
       const event = { key: 'Escape', defaultPrevented: prevented, preventDefault() { this.defaultPrevented = true; } };
@@ -110,7 +115,37 @@ test('an unapplied capacity-error lesson still gets a visible dock', () => {
   nodes['lesson-card'].hidden = false;
   app.lessonChanged();
   assert.equal(nodes['lesson-panel'].hidden, false);
-  assert.equal(nodes.headline.hidden, true);
+  assert.equal(nodes['catalog-panel'].hidden, true, 'the lesson takes the column from Sky');
+});
+
+test('the mode buttons mark the column that is showing', () => {
+  const { app, nodes } = readingApp();
+  app.setEarthOpen(true);
+  assert.equal(nodes['layers-panel'].hidden, false);
+  assert.equal(nodes['catalog-panel'].hidden, true);
+  assert.equal(nodes['layers-open'].attributes['aria-current'], 'true');
+  assert.equal(nodes['mode-sky'].attributes['aria-current'], 'false');
+  app.setLearnOpen(true);
+  assert.equal(nodes['layers-panel'].hidden, true, 'one column at a time');
+  assert.equal(nodes['learn-open'].attributes['aria-current'], 'true');
+  app.setLearnOpen(false);
+  assert.equal(nodes['catalog-panel'].hidden, false);
+  assert.equal(nodes['mode-sky'].attributes['aria-current'], 'true');
+});
+
+test('Escape returns from a satellite to your sky, after every other layer', () => {
+  const { app, nodes, state, escape, focused } = readingApp();
+  state.skyView = 'detail';
+  state.selected = '25544';
+  nodes['home-view'].hidden = true;
+  nodes['detail-view'].hidden = false;
+  nodes['search-popover'].hidden = false;
+  assert.equal(escape(), false, 'the open search closes first');
+  nodes['search-popover'].hidden = true;
+  assert.equal(escape(), true);
+  assert.equal(state.skyView, 'home');
+  assert.equal(nodes['home-view'].hidden, false);
+  assert.equal(focused(), 'catalog-title', 'focus falls back to the heading when the row is gone');
 });
 
 for (const mobile of [false, true]) {
@@ -123,10 +158,10 @@ for (const mobile of [false, true]) {
   });
 }
 
-test('Escape leaves Layers alone while the sky popover owns dismissal', async () => {
+test('Escape leaves Earth alone while the sky popover owns dismissal', async () => {
   const { app, nodes, escape, stops } = readingApp();
   await app.startLesson('lesson');
-  nodes['layers-panel'].hidden = false;
+  app.setEarthOpen(true);
   nodes['sky-popover'].hidden = false;
   assert.equal(escape(), false, 'the sky handler must get this key without Layers claiming it');
   assert.equal(nodes['layers-panel'].hidden, false);
@@ -137,13 +172,14 @@ test('Escape leaves Layers alone while the sky popover owns dismissal', async ()
   assert.equal(stops(), 0);
 });
 
-test('Escape closes Layers, then Learn, then the lesson without dismissing native interactions', async () => {
+test('Escape closes Earth, then Learn, then the lesson without dismissing native interactions', async () => {
   const fixture = readingApp();
   const { app, nodes, escape, stops, focused } = fixture;
   await app.startLesson('lesson');
-  nodes['layers-panel'].hidden = false;
+  app.setEarthOpen(true);
   assert.equal(escape(), true);
   assert.equal(nodes['layers-panel'].hidden, true);
+  assert.equal(nodes['lesson-panel'].hidden, false, 'closing Earth returns to the lesson');
   assert.equal(stops(), 0);
   assert.equal(focused(), 'layers-open');
   app.setLearnOpen(true);
@@ -153,7 +189,7 @@ test('Escape closes Layers, then Learn, then the lesson without dismissing nativ
   fixture.dialog({ open: true });
   assert.equal(escape(), false);
   fixture.dialog(null);
-  for (const id of ['pick-hint', 'sky-popover', 'group-popover']) {
+  for (const id of TRANSIENT_IDS) {
     nodes[id].hidden = false;
     assert.equal(escape(), false);
     nodes[id].hidden = true;
@@ -226,7 +262,7 @@ for (const older of ['group', 'search']) {
         assert.equal(state.catalogLoading, false);
         assert.equal(state.items[0].norad_id, '3');
         assert.equal(state.isSearchResult, newer === 'search');
-        assert.equal(status.textContent, newer === 'group' ? '' : '1 matches across all groups.');
+        assert.equal(status.textContent, newer === 'group' ? '' : '1 matches across all categories.');
       });
     }
   }
