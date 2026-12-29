@@ -329,7 +329,7 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
     state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout,
     select: (id) => { state.selected = id; },
     globe: { setTrack() {}, select() {}, home: (id) => homes.push(id) },
-    lessonPlayer: { holdsCamera: () => false },
+    lessonPlayer: { holdsCamera: () => false }, refreshHomePlans() {},
     renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
   });
   const loading = app.loadTrack(entry);
@@ -452,20 +452,24 @@ for (const visible of [true, false]) {
     [{ message: 'The elements are 22 days from this time.' }],
   ]) {
     test(`actual headline retains every uncertainty warning for ${visible ? 'positive' : 'negative'} answers (${warnings.length})`, () => {
-      const headline = { children: [], replaceChildren() { this.children = []; }, append(...nodes) { this.children.push(...nodes); } };
-      const app = actualFunctions(['renderHeadline'], {
+      const headline = { children: [], textContent: '', replaceChildren() { this.children = []; }, append(...nodes) { this.children.push(...nodes); } };
+      const app = actualFunctions(['renderHeadline', 'visibleWords', 'hhmm'], {
         byId: () => headline,
-        selectedEntry: () => ({ name: 'ISS', track: {} }),
-        state: { observer: {}, plan: { warnings, tonight: { dark_start: '2026-11-14T20:00:00Z' } } },
-        nextVisible: () => visible ? { start: { at: '2026-11-15T20:00:00Z', azimuth_deg: 1 }, peak: { elevation_deg: 40, azimuth_deg: 2 } } : null,
-        element: (tag, className, textContent) => ({ tag, className, textContent }),
-        dayAndClock: () => 'Tomorrow at 20:00 UTC', formatCountdown: () => '1 day', compassPoint: () => 'N',
+        selectedEntry: () => ({ name: 'ISS', track: {}, color: 'red' }),
+        state: { observer: {}, utc: true, plan: { warnings, tonight: { dark_start: '2026-11-14T20:00:00Z' } } },
+        nextVisible: () => visible ? { start: { at: new Date(Date.now() + 86400000).toISOString(), azimuth_deg: 225 }, end: { at: new Date(Date.now() + 86700000).toISOString() }, peak: { elevation_deg: 40, azimuth_deg: 2 } } : null,
+        element: (tag, className, textContent) => ({ tag, className, textContent, dataset: {}, append() {}, setAttribute() {}, addEventListener() {} }),
+        formatCountdown: () => 'in 1 day', formatClock: () => '20:00:00', relativeDay: () => 'tomorrow', compassWord: () => 'southwest',
         SIGHTING_CAVEAT: 'Weather and brightness are not included.', PLAN_HOURS: 48,
+        showDetail() {}, showTab() {}, openObserverDialog() {},
       });
       app.renderHeadline();
       const safety = headline.children.filter((node) => node.className.includes('plan-warning')).map((node) => node.textContent).join(' ');
       for (const warning of warnings) assert.ok(safety.includes(warning.message));
       assert.match(safety, /Weather and brightness/);
+      const main = headline.children.find((node) => node.className === 'headline-main').textContent;
+      assert.equal(main, visible ? 'Visible tomorrow at 20:00' : 'Not visible in the next 48 hours');
+      assert.match(headline.textContent, visible ? /ISS: Visible tomorrow at 20:00, look southwest, up to 40°/ : /not visible/, 'the answer is announced once');
     });
   }
 }

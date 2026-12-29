@@ -2,11 +2,11 @@ import { createApi, isAbort } from './api.js';
 import { createGlobe } from './globe.js';
 import { createLayers } from './layers.js';
 import {
-  annotatePasses, planWarnings, buildUrlState, canonicalId, clamp, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCoordinate, formatCountdown, formatDay, formatDuration,
+  annotatePasses, compassWord, darkWindowsOf, groupByNight, passReason, relativeDay, planWarnings, buildUrlState, canonicalId, clamp, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCoordinate, formatCountdown, formatDay, formatDuration,
   dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, shortCoordinate, sunlitAt, validId, windowFrom, zoneLabel,
 } from './logic.js';
 import { sampleAt } from '../../../pkg/templates/viewer-state.js';
-import { renderSky } from './sky.js';
+import { renderSky, skySummary } from './sky.js';
 import { createDossier } from './dossier.js';
 import { appendSources, createDataTab } from './datatab.js';
 import { createResizers } from './resize.js';
@@ -172,6 +172,7 @@ async function loadTrack(entry) {
       renderCatalog();
       renderInspector();
       renderStatus();
+      if (entry.track) refreshHomePlans();
     }
   }
 }
@@ -416,7 +417,9 @@ function renderTracked() {
     const dot = element('span', 'dot');
     dot.style.setProperty('--color', entry.color);
     const meta = trackedMeta(entry);
-    choose.append(dot, element('span', 'tracked-name', entry.name), element('span', `tracked-meta${meta.tone ? ` ${meta.tone}` : ''}`, meta.text));
+    const line = element('span', `tracked-meta${meta.tone ? ` ${meta.tone}` : ''}`, meta.text);
+    if (meta.lead) line.prepend(element('strong', 'tracked-lead', meta.lead));
+    choose.append(dot, element('span', 'tracked-name', entry.name), line);
     const chevron = icon('chevron-right', 'icon tracked-chevron');
     choose.append(chevron);
     choose.addEventListener('click', () => {
@@ -447,7 +450,16 @@ function renderTracked() {
 function trackedMeta(entry) {
   if (entry.error) return { text: entry.error, tone: 'is-error' };
   if (entry.loading && !entry.track) return { text: 'Fetching its orbit…' };
-  return { text: '' };
+  if (!state.observer) return { text: '' };
+  const plan = homePlans.get(entry.id);
+  if (!plan || (plan.loading && !plan.visible)) return { text: 'Working out its passes…' };
+  if (plan.error && !plan.visible) return { text: `Could not work out its passes: ${plan.error}`, tone: 'is-error' };
+  const next = plan.visible.find((pass) => Date.parse(pass.end.at) > Date.now());
+  if (next) {
+    const words = visibleWords(next);
+    return { lead: words.main, text: ` · ${words.when} · ${words.look}`, tone: 'is-visible' };
+  }
+  return { text: plan.dark ? `Not visible in the next ${PLAN_HOURS} hours` : 'No dark sky soon' };
 }
 
 // Inspector
@@ -557,22 +569,42 @@ function nextVisible() {
   return passes.find((pass) => Date.parse(pass.end.at) > Date.now()) ?? null;
 }
 
+function hhmm(time) {
+  return formatClock(time, state.utc).slice(0, 5);
+}
+
+// A viewing window in words: "Visible tomorrow at 06:41", then "in 11 h 34 min · look
+// southwest, up to 19°". Shared by the hero, the home list and the Passes tab.
+function visibleWords(visible, now = Date.now()) {
+  const start = Date.parse(visible.start.at);
+  const end = Date.parse(visible.end.at);
+  const started = now >= start;
+  const look = `look ${compassWord(visible.start.azimuth_deg)}, up to ${Math.round(visible.peak.elevation_deg)}°`;
+  return {
+    main: started ? 'Visible now' : `Visible ${relativeDay(start, now, state.utc)} at ${hhmm(start)}`,
+    when: started ? `until ${hhmm(end)}` : formatCountdown(start, now),
+    look,
+  };
+}
+
 function passSummary() {
   const { tonight } = state.plan;
   const visible = nextVisible();
   const summary = element('div', `pass-summary${visible ? ' is-visible' : ''}`);
   summary.id = 'pass-summary';
   if (visible) {
-    const start = Date.parse(visible.start.at);
+    const words = visibleWords(visible);
+    const look = words.look.charAt(0).toUpperCase() + words.look.slice(1);
     summary.append(
-      element('strong', '', Date.now() >= start ? 'Viewing window now' : `Viewing window ${formatCountdown(start, Date.now())}`),
-      element('span', '', `${dayAndClock(start)}, up to ${Math.round(visible.peak.elevation_deg)}° in the ${compassPoint(visible.peak.azimuth_deg)}.`),
+      element('strong', 'pass-summary-main', words.main),
+      element('span', '', `${words.when} · ${look}.`),
       element('span', 'pass-caveat', SIGHTING_CAVEAT),
     );
   } else if (!tonight.dark_start) {
     summary.append(element('strong', '', 'No dark sky soon'), element('span', '', 'The Sun stays too high for the next 24 hours.'));
   } else {
-    summary.append(element('strong', '', `No viewing windows in the next ${PLAN_HOURS} hours`), element('span', '', `The next dark sky starts ${dayAndClock(Date.parse(tonight.dark_start))}.`));
+    const dark = Date.parse(tonight.dark_start);
+    summary.append(element('strong', '', `Not visible in the next ${PLAN_HOURS} hours`), element('span', '', `None of its passes are in a dark sky while it is sunlit. The next dark sky starts ${relativeDay(dark, Date.now(), state.utc)} at ${hhmm(dark)}.`));
   }
   return summary;
 }
@@ -580,6 +612,32 @@ function passSummary() {
 function renderPasses() {
   const container = byId('passes-content');
   keepFocus(container, () => renderPassesContent(container));
+}
+
+// Nights whose hidden passes the user expanded stay expanded when the list repaints.
+const openNights = new Set();
+
+function passRow(pass, forecast) {
+  const isActive = Boolean(state.activePass && passesOverlap(state.activePass.pass, pass));
+  const button = element('button', `pass-row${pass.visible ? ' is-visible' : ''}`);
+  button.type = 'button';
+  button.dataset.focus = `pass:${pass.maximum_at}`;
+  button.setAttribute('aria-pressed', String(isActive));
+  const start = Date.parse(pass.start);
+  const end = Date.parse(pass.end);
+  const cloud = forecast ? cloudAtTime(forecast, Date.parse(pass.maximum_at)) : null;
+  const cloudText = cloud === null ? '' : ` · ${Math.round(cloud)}% cloud`;
+  const time = element('span', 'pass-time', hhmm(start));
+  const day = relativeDay(start, Date.now(), state.utc);
+  if (!['tonight', 'today'].includes(day)) time.title = `${day} ${hhmm(start)}`;
+  button.append(
+    time,
+    element('span', 'pass-detail', `${compassPoint(pass.start_azimuth_deg)} to ${compassPoint(pass.end_azimuth_deg)} · ${formatDuration(end - start).replace(/ \d+ s$/, '')}${cloudText}`),
+    element('span', 'pass-elevation', `up to ${Math.round(pass.maximum_elevation_deg)}°`),
+  );
+  button.append(element('span', pass.visible ? 'badge' : 'chip pass-reason', pass.visible ? 'Visible' : pass.reason));
+  button.addEventListener('click', () => choosePass(pass));
+  return [button, ...(isActive ? [renderActivePass()] : [])];
 }
 
 function renderPassesContent(container) {
@@ -595,49 +653,53 @@ function renderPassesContent(container) {
   }
   if (state.planError && !state.plan) {
     container.append(element('p', 'note is-error', state.planError));
-    const retry = element('button', 'text-button', 'Try again');
+    const retry = element('button', 'btn', 'Try again');
     retry.type = 'button';
     retry.addEventListener('click', () => refreshPlan(true));
     container.append(retry);
     return;
   }
   if (!state.plan) {
-    container.append(element('p', 'note', 'Calculating passes…'));
+    container.append(element('p', 'note', 'Working out its passes…'));
     return;
   }
   const { visible, passes } = state.plan;
   if (state.planError) container.append(element('p', 'note is-warning', `Could not update this list: ${state.planError}`));
   for (const warning of state.plan.warnings ?? []) container.append(element('p', 'note is-warning plan-warning', warning.message));
-  container.append(passSummary(), element('h2', 'eyebrow section-title', `Next ${PLAN_HOURS} hours · ${zoneLabel(state.utc)} time`));
+  container.append(passSummary());
   if (!passes.length) {
-    container.append(element('p', 'note', 'No passes above your horizon in this period.'));
+    container.append(element('p', 'note', 'It does not rise above your horizon in this period.'));
     return;
   }
-  const rows = annotatePasses(passes, visible);
+  const rows = annotatePasses(passes, visible).slice(0, 40).map((pass) => ({ ...pass, reason: passReason(pass, state.plan.darkWindows) }));
   const forecast = state.clouds?.feed?.data ?? null;
-  for (const pass of rows.slice(0, 40)) {
-    const isActive = Boolean(state.activePass && passesOverlap(state.activePass.pass, pass));
-    const button = element('button', 'pass-row');
-    button.type = 'button';
-    button.dataset.focus = `pass:${pass.maximum_at}`;
-    button.setAttribute('aria-pressed', String(isActive));
-    const start = Date.parse(pass.start);
-    const end = Date.parse(pass.end);
-    const cloud = forecast ? cloudAtTime(forecast, Date.parse(pass.maximum_at)) : null;
-    const cloudText = cloud === null ? '' : ` · ${Math.round(cloud)}% cloud`;
-    button.append(
-      element('span', 'pass-time', `${formatDay(start, state.utc)} ${formatClock(start, state.utc).slice(0, 5)}`),
-      element('span', 'pass-elevation', `${Math.round(pass.maximum_elevation_deg)}°`),
-      element('span', 'pass-detail', `${compassPoint(pass.start_azimuth_deg)} to ${compassPoint(pass.end_azimuth_deg)} · ${formatDuration(end - start)}${cloudText}`),
-    );
-    if (pass.visible) button.append(element('span', 'badge', 'Window'));
-    button.addEventListener('click', () => choosePass(pass));
-    container.append(button);
-    if (isActive) container.append(renderActivePass());
+  for (const night of groupByNight(rows, Date.now(), state.utc)) {
+    const section = element('section', 'pass-night');
+    const heading = element('h3', 'section-label pass-night-title', night.label);
+    heading.append(element('span', 'pass-night-dates', night.dates));
+    section.append(heading);
+    const shown = night.passes.filter((pass) => pass.visible);
+    const hidden = night.passes.filter((pass) => !pass.visible);
+    for (const pass of shown) section.append(...passRow(pass, forecast));
+    if (!shown.length) section.append(element('p', 'note pass-none', 'No viewing windows.'));
+    if (hidden.length) {
+      const more = element('details', 'disclosure pass-hidden');
+      // Keep a selected hidden pass and its sky plot in view.
+      more.open = openNights.has(night.night) || hidden.some((pass) => state.activePass && passesOverlap(state.activePass.pass, pass));
+      more.addEventListener('toggle', () => {
+        if (more.open) openNights.add(night.night);
+        else openNights.delete(night.night);
+      });
+      const reasons = [...new Set(hidden.map((pass) => pass.reason.charAt(0).toLowerCase() + pass.reason.slice(1)))].join(', ');
+      more.append(element('summary', '', `${hidden.length} ${hidden.length === 1 ? 'pass' : 'passes'} you can't see (${reasons})`));
+      for (const pass of hidden) more.append(...passRow(pass, forecast));
+      section.append(more);
+    }
+    container.append(section);
   }
-  container.append(element('p', 'note', forecast
-    ? 'A viewing window means the satellite is sunlit, your sky is dark and it is at least 10° high. Brightness is not considered, so a faint satellite may not be seen.'
-    : 'A viewing window means the satellite is sunlit, your sky is dark and it is at least 10° high. Weather and brightness are not considered, so a faint satellite may not be seen.'));
+  container.append(element('p', 'note pass-footnote', forecast
+    ? 'Visible means the satellite is sunlit, your sky is dark and it is at least 10° high. Brightness is not considered, so a faint satellite may not be seen.'
+    : 'Visible means the satellite is sunlit, your sky is dark and it is at least 10° high. Weather and brightness are not considered, so a faint satellite may not be seen.'));
   if (liveDataOn) container.append(cloudCheck());
 }
 
@@ -686,9 +748,12 @@ function renderActivePass() {
     return box;
   }
   const plot = element('div');
-  renderSky(plot, points, selectedEntry()?.color ?? '#ebd193', pass.visible);
+  const clock = (iso) => hhmm(Date.parse(iso));
+  renderSky(plot, points, selectedEntry()?.color ?? '#ebd193', pass.visible, clock);
+  const legend = element('p', 'note sky-legend', pass.visible ? 'The white stretch is when you can see it. The open circle is where it sets.' : 'The open circle is where it sets.');
+  const words = element('p', 'sky-words', skySummary(points, clock));
   const actions = element('div', 'sky-actions');
-  const jump = element('button', 'text-button', 'Show on globe');
+  const jump = element('button', 'btn btn-sm', 'Show on the globe');
   jump.type = 'button';
   jump.dataset.focus = 'show-on-globe';
   jump.addEventListener('click', () => {
@@ -696,7 +761,7 @@ function renderActivePass() {
     document.querySelector('.viewport').scrollIntoView({ block: 'nearest' });
   });
   actions.append(jump);
-  box.append(plot, actions);
+  box.append(plot, words, legend, actions);
   return box;
 }
 
@@ -753,7 +818,7 @@ async function refreshPlan(force = false) {
     const passes = await passesRequest;
     if (state.planFor !== key) return;
     // Old or saved elements make every pass less certain, so their warnings stay with the plan.
-    state.plan = { tonight: tonight.data, visible, passes: passes.data.passes, warnings: planWarnings([passes, ...answers]) };
+    state.plan = { tonight: tonight.data, visible, passes: passes.data.passes, warnings: planWarnings([passes, ...answers]), darkWindows: darkWindowsOf(answers) };
     if (state.activePass && !state.plan.passes.some((pass) => passesOverlap(state.activePass.pass, pass))) state.activePass = null;
   } catch (error) {
     if (isAbort(error) || state.planFor !== key) return;
@@ -915,39 +980,111 @@ function renderWhat() {
   });
 }
 
+// The Sky home's hero: the selected satellite's next viewing window in words. It opens the
+// Passes tab. Only a change of answer is announced, not each minute of the countdown.
 function renderHeadline() {
   const headline = byId('headline');
   headline.replaceChildren();
+  headline.className = 'headline';
   const entry = selectedEntry();
-  if (!entry) return;
+  let answer = '';
+  const finish = () => {
+    const status = byId('headline-status');
+    if (status.textContent !== answer) status.textContent = answer;
+  };
+  if (!entry) {
+    finish();
+    return;
+  }
+  const title = element('p', 'headline-title');
+  const dot = element('span', 'dot');
+  dot.style?.setProperty('--color', entry.color);
+  title.append(dot, entry.name);
   if (entry.loading && !entry.track) {
-    headline.append(element('p', 'headline-title', entry.name), element('p', 'headline-main', 'Fetching its orbit…'), element('p', 'headline-sub', 'The first request can take a few seconds. After that it is saved.'));
+    headline.className = 'headline is-quiet';
+    headline.append(title, element('p', 'headline-main', 'Fetching its orbit…'), element('p', 'headline-sub', 'The first request can take a few seconds. After that it is saved.'));
+    finish();
     return;
   }
   if (!state.observer) {
-    headline.append(element('p', 'headline-title', 'See it yourself'), element('p', 'headline-main', 'When can you see it?'));
-    const button = element('button', 'text-button', 'Set your location');
+    headline.append(title, element('p', 'headline-main', 'When can you see it?'), element('p', 'headline-sub', 'Set your location to see when it passes over you and where to look.'));
+    const button = element('button', 'btn btn-primary', 'Set your location');
     button.type = 'button';
     button.dataset.focus = 'headline-location';
     button.addEventListener('click', openObserverDialog);
     headline.append(button);
+    finish();
     return;
   }
-  if (!state.plan) return;
+  if (!state.plan) {
+    headline.className = 'headline is-quiet';
+    headline.append(title, element('p', 'headline-main', 'Working out its passes…'));
+    finish();
+    return;
+  }
+  const open = element('button', 'headline-open');
+  open.type = 'button';
+  open.dataset.focus = 'headline-open';
+  open.setAttribute('aria-label', `See all passes for ${entry.name}`);
+  open.addEventListener('click', () => {
+    showDetail();
+    showTab('passes', true);
+  });
+  const more = element('span', 'headline-more', 'See all passes');
+  more.setAttribute?.('aria-hidden', 'true');
+  const safety = element('p', 'headline-sub plan-warning', [SIGHTING_CAVEAT, ...(state.plan.warnings ?? []).map((warning) => warning.message)].join(' '));
   const visible = nextVisible();
   if (visible) {
-    const start = Date.parse(visible.start.at);
-    const started = Date.now() >= start;
-    headline.append(
-      element('p', 'headline-title', `${started ? 'Viewing window now' : 'Next viewing window'} · ${entry.name}`),
-      element('p', 'headline-main', `${dayAndClock(start).slice(0, -3)}${started ? '' : ` · ${formatCountdown(start, Date.now())}`}`),
-      element('p', 'headline-sub', `Up to ${Math.round(visible.peak.elevation_deg)}° in the ${compassPoint(visible.peak.azimuth_deg)}, starting in the ${compassPoint(visible.start.azimuth_deg)}.`),
-      element('p', 'headline-sub plan-warning', [SIGHTING_CAVEAT, ...(state.plan.warnings ?? []).map((warning) => warning.message)].join(' ')),
-    );
+    const words = visibleWords(visible);
+    answer = `${entry.name}: ${words.main}, ${words.look}.`;
+    headline.append(open, title, element('p', 'headline-main', words.main), element('p', 'headline-sub', `${words.when} · ${words.look}`), safety, more);
+    finish();
     return;
   }
-  headline.append(element('p', 'headline-title', entry.name), element('p', 'headline-main', state.plan.tonight.dark_start ? `No viewing windows in the next ${PLAN_HOURS} hours` : 'No dark sky soon'));
-  headline.append(element('p', 'headline-sub plan-warning', [SIGHTING_CAVEAT, ...(state.plan.warnings ?? []).map((warning) => warning.message)].join(' ')));
+  headline.className = 'headline is-quiet';
+  answer = `${entry.name}: ${state.plan.tonight.dark_start ? `not visible in the next ${PLAN_HOURS} hours` : 'no dark sky soon'}.`;
+  headline.append(open, title, element('p', 'headline-main', state.plan.tonight.dark_start ? `Not visible in the next ${PLAN_HOURS} hours` : 'No dark sky soon'), safety, more);
+  finish();
+}
+
+// Your satellites' next viewing windows, for the home list. The selected satellite's full
+// plan has its own request; these ask only for the viewing windows, and only this server.
+const homePlans = new Map();
+
+async function refreshHomePlans(force = false) {
+  if (!state.observer) {
+    homePlans.clear();
+    return;
+  }
+  const observer = state.observer;
+  for (const id of homePlans.keys()) if (!state.tracked.has(id)) homePlans.delete(id);
+  for (const entry of [...state.tracked.values()]) {
+    if (!entry.track) continue;
+    const key = `${entry.id}|${observer.lat}|${observer.lon}|${observer.alt}`;
+    const held = homePlans.get(entry.id);
+    if (!force && held?.key === key && (held.loading || Date.now() - held.at < PASS_REFRESH_MS)) continue;
+    const plan = { key, at: Date.now(), loading: true, visible: held?.key === key ? held.visible : null, dark: held?.key === key ? held.dark : null };
+    homePlans.set(entry.id, plan);
+    renderTracked();
+    try {
+      const visible = [];
+      const horizon = Date.now() + PLAN_HOURS * 3600000;
+      let night = (await api.nextVisible(entry.id, observer, Date.now())).data;
+      plan.dark = night.dark_start;
+      visible.push(...night.passes);
+      while (night.dark_end && !night.dark_end_clipped && Date.parse(night.dark_end) < horizon) {
+        night = (await api.nextVisible(entry.id, observer, night.dark_end)).data;
+        visible.push(...night.passes);
+      }
+      plan.visible = visible;
+      plan.error = null;
+    } catch (error) {
+      if (isAbort(error)) continue;
+      plan.error = providerMessage(error.message);
+    }
+    plan.loading = false;
+    if (homePlans.get(entry.id) === plan) renderTracked();
+  }
 }
 
 function renderStatus() {
@@ -1073,6 +1210,7 @@ function renderLabel() {
 // Only text changes here, so focus and scroll position are left alone.
 function renderCountdowns() {
   skyBar.tick();
+  renderTracked();
   if (!state.plan) return;
   const headline = byId('headline');
   if (!headline.contains(document.activeElement)) renderHeadline();
@@ -1131,6 +1269,7 @@ function saveObserver(observer) {
   state.activePass = null;
   // Cloud cover belongs to the old location, and any request still running for it is dropped.
   state.clouds = null;
+  homePlans.clear();
   renderObserverLabel();
   reloadAllTracks();
   renderInspector();
@@ -1816,7 +1955,10 @@ async function start() {
   renderInspector();
   renderTimeline();
   requestAnimationFrame((timestamp) => frame(timestamp, 0));
-  setInterval(() => refreshPlan(), 60000);
+  setInterval(() => {
+    refreshPlan();
+    refreshHomePlans();
+  }, 60000);
 
   const initial = parseUrlState(location.search);
   // A group's response provides all of its satellites, so give it a moment to

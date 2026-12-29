@@ -1,5 +1,5 @@
 // Draws a polar sky plot as SVG: north up, east right, horizon at the rim.
-import { compassPoint } from './logic.js';
+import { compassPoint, compassWord } from './logic.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SIZE = 220;
@@ -19,7 +19,18 @@ export function skyPoint(azimuth, elevation) {
   return [CENTER + distance * Math.sin(angle), CENTER - distance * Math.cos(angle)];
 }
 
-export function renderSky(container, points, color, highlight) {
+// The path in words, for people who cannot see the plot: where it rises, peaks and sets.
+export function skySummary(points, formatTime = (iso) => iso) {
+  const above = (points ?? []).filter((point) => point.elevation_deg >= 0);
+  if (!above.length) return 'The path stays below your horizon.';
+  const peak = above.reduce((best, point) => (point.elevation_deg > best.elevation_deg ? point : best));
+  const first = above[0];
+  const last = above.at(-1);
+  return `Rises in the ${compassWord(first.azimuth_deg)} at ${formatTime(first.at)}, highest ${Math.round(peak.elevation_deg)}° in the ${compassWord(peak.azimuth_deg)} at ${formatTime(peak.at)}, and sets in the ${compassWord(last.azimuth_deg)} at ${formatTime(last.at)}.`;
+}
+
+// formatTime labels the start and end of the path, so the plot reads without the list.
+export function renderSky(container, points, color, highlight, formatTime = null) {
   container.replaceChildren();
   const svg = make('svg', { viewBox: `0 0 ${SIZE} ${SIZE}`, class: 'sky-plot', role: 'img' }, container);
   const above = points.filter((point) => point.elevation_deg >= 0);
@@ -27,6 +38,7 @@ export function renderSky(container, points, color, highlight) {
   make('title', {}, svg).textContent = peak
     ? `Sky path peaking at ${Math.round(peak.elevation_deg)} degrees in the ${compassPoint(peak.azimuth_deg)}`
     : 'Sky plot';
+  if (formatTime) make('desc', {}, svg).textContent = skySummary(points, formatTime);
   for (const elevation of [0, 30, 60]) {
     make('circle', { cx: CENTER, cy: CENTER, r: RADIUS * (90 - elevation) / 90, class: elevation === 0 ? 'sky-horizon' : 'sky-ring' }, svg);
   }
@@ -56,4 +68,16 @@ export function renderSky(container, points, color, highlight) {
   };
   dot(above[0], 3, 'sky-start');
   dot(peak, 4.5, 'sky-peak');
+  if (formatTime && above.length > 1) {
+    // Labels sit just inside the plot, nudged toward the centre so they stay on the canvas.
+    const label = (point, className) => {
+      const [x, y] = skyPoint(point.azimuth_deg, point.elevation_deg);
+      const towardCentre = (value) => value + (CENTER - value) * 0.18;
+      make('text', { x: towardCentre(x).toFixed(1), y: (towardCentre(y) + 4).toFixed(1), class: `sky-time ${className}` }, svg).textContent = formatTime(point.at);
+    };
+    label(above[0], 'sky-time-start');
+    label(above.at(-1), 'sky-time-end');
+    const [ex, ey] = skyPoint(above.at(-1).azimuth_deg, above.at(-1).elevation_deg);
+    make('circle', { cx: ex, cy: ey, r: 2.5, class: 'sky-end', fill: 'none', stroke: color }, svg);
+  }
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   annotatePasses, planWarnings, activeTransmitters, buildUrlState, canonicalId, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCountdown, formatDay, formatDuration,
+  compassWord, darkWindowsOf, groupByNight, passReason, relativeDay,
   dataAge, describeKp, explanationView, measuresView, formatFrequency, groupScenes, latestKp, launchLabel, nextLaunch, sameObjectName, summarizeHistory, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, PALETTE, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, shortCoordinate, sunlitAt, trailRange, validId, windowFrom,
 } from './logic.js';
 
@@ -443,4 +444,46 @@ test('measuresView resolves kinds, keeps https sources and lists only views on o
   assert.equal(measuresView({ described: false, profile: null }), null);
   assert.equal(measuresView(null), null);
   assert.equal(measuresView({ described: true, profile: { instruments: [] } }), null);
+});
+
+test('compass words cover the circle for plain directions', () => {
+  assert.equal(compassWord(0), 'north');
+  assert.equal(compassWord(224), 'southwest');
+  assert.equal(compassWord(359), 'north');
+  assert.equal(compassWord(-90), 'west');
+  assert.equal(compassWord(112), 'east');
+});
+
+test('relative days read as tonight, tomorrow or a weekday', () => {
+  const evening = Date.parse('2026-12-29T19:00:00Z');
+  assert.equal(relativeDay(Date.parse('2026-12-29T22:36:00Z'), evening, true), 'tonight');
+  assert.equal(relativeDay(Date.parse('2026-12-30T01:45:00Z'), evening, true), 'tonight', 'small hours after an evening');
+  assert.equal(relativeDay(Date.parse('2026-12-30T06:41:00Z'), evening, true), 'tomorrow morning');
+  assert.equal(relativeDay(Date.parse('2026-12-30T19:41:00Z'), evening, true), 'tomorrow');
+  assert.equal(relativeDay(Date.parse('2026-12-30T06:41:00Z'), Date.parse('2026-12-29T09:00:00Z'), true), 'tomorrow');
+  assert.equal(relativeDay(Date.parse('2026-12-29T14:00:00Z'), Date.parse('2026-12-29T09:00:00Z'), true), 'today');
+  assert.equal(relativeDay(Date.parse('2026-12-31T20:00:00Z'), evening, true), 'Thursday');
+  assert.match(relativeDay(Date.parse('2027-01-20T20:00:00Z'), evening, true), /20 Jan/);
+});
+
+test('passes that are not viewing windows say why', () => {
+  const dark = [{ start: Date.parse('2026-12-29T16:30:00Z'), end: Date.parse('2026-12-30T06:50:00Z') }];
+  const pass = (at, elevation, visible = null) => ({ maximum_at: at, maximum_elevation_deg: elevation, visible });
+  assert.equal(passReason(pass('2026-12-30T06:41:00Z', 19, {}), dark), null);
+  assert.equal(passReason(pass('2026-12-29T22:36:00Z', 2), dark), 'Too low');
+  assert.equal(passReason(pass('2026-12-30T01:45:00Z', 87), dark), 'In Earth’s shadow');
+  assert.equal(passReason(pass('2026-12-30T12:00:00Z', 40), dark), 'Daylight');
+  assert.equal(passReason(pass('2026-12-30T12:00:00Z', 40), [{ start: null, end: null }]), 'Daylight');
+  assert.equal(passReason(pass('2026-12-30T12:00:00Z', 40)), 'In Earth’s shadow', 'without dark windows, no daylight claim');
+  assert.deepEqual(darkWindowsOf([{ data: { dark_start: '2026-12-29T16:30:00Z', dark_end: '2026-12-30T06:50:00Z' } }, { data: { dark_start: null } }]), [...dark, { start: null, end: null }]);
+});
+
+test('passes group into nights from noon to noon', () => {
+  const now = Date.parse('2026-12-29T19:00:00Z');
+  const groups = groupByNight([
+    { start: '2026-12-29T22:36:00Z' }, { start: '2026-12-30T06:36:00Z' },
+    { start: '2026-12-30T14:00:00Z' }, { start: '2026-12-31T02:00:00Z' }, { start: '2026-12-31T21:00:00Z' },
+  ], now, true);
+  assert.deepEqual(groups.map((group) => [group.label, group.passes.length]), [['Tonight', 2], ['Tomorrow night', 2], ['Thursday night', 1]]);
+  assert.match(groups[0].dates, /^Tue 29 Dec – Wed 30 Dec$/);
 });
