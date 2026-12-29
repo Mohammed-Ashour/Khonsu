@@ -211,3 +211,30 @@ cd internal/webui && npm test
 ```
 
 Commits: tokens, components and icons → Sky/Earth/Learn restructure → answer-first passes → visual pass → calm status and the stale-data fix → aurora, lesson controls and Learn width → phone flattening → docs → focus and Escape polish.
+
+---
+
+## 8. Implementation status (roadmap "Now")
+
+Merged on `feat/ui-overhaul`:
+
+| Item | Status |
+|---|---|
+| N1 Correctness backlog | #16, #17, #20, #22 and #27 were already fixed in code. #19, #23 and #27 also got the regression tests they lacked. #26 had two real bugs, fixed: TLE checksums were never checked, and lines starting with "3" or "4" were accepted. #23 is closed by the new `passes --min-elevation`. |
+| N2 Add to calendar | Native `--format ics` on `passes` and `tonight`, and `format=ics` on the API. The web app builds the file in the browser. Go and the browser use the same event ID, checked by a shared fixture. Calendar files never include the observer's location. |
+| N3 `khonsu watch` | Long-running or `--once` (for cron). Output as text or JSON, or sent to ntfy or a webhook. Each pass is alerted once per destination, even across restarts. See docs/watch.md. |
+| N4 Remind me | Browser notifications while the tab is open, restored after a reload. If notifications are off, the reminder shows in the page instead. |
+| N5 Brightness estimate | `m = m_std + 5·log10(r/1000) − 2.5·log10(1+cos φ)`. Standard magnitudes are a curated table of four objects (ISS, CSS, HST, Envisat); every other object shows "brightness unknown". Over 7 ISS points it differs from Heavens-Above by 0.29 magnitudes (root mean square). It is shown as one word plus "estimate". |
+| N6 Packaging and shared location | Dockerfile (18.5 MB, runs as non-root). The web app now uses the `khonsu setup` location when the browser has none saved; `/api/v1/settings` gives it out only when the server listens on loopback. Homebrew and Scoop are already configured, but the tap and bucket repositories and the `TAP_GITHUB_TOKEN` secret still have to be created. |
+| UI P1 | Offline place-name search (GeoNames CC BY 4.0, 15,901 places, 295 KB gzipped, loaded the first time the field is focused), red night mode (offered once after dusk) and keyboard shortcuts. |
+
+Verification: 297/297 web tests pass, all 32 Go packages pass, `dist/` matches the source, the fixtures validate against the schema, and the regenerated notices match apart from the Go stdlib copyright lines that depend on the local Go version.
+
+Follow-ups:
+- The hero's two action buttons stack vertically; put them on one row.
+- GeoNames alternate names aren't bundled ("München" doesn't match).
+- Night mode tints the globe with a CSS filter, not real red globe colours.
+- Real-device and outdoor testing.
+- Re-record the README assets.
+- Create the Homebrew tap and the Scoop bucket.
+- Next items: the public demo, the PWA and Starlink trains.
