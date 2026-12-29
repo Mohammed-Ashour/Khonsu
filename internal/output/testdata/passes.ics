@@ -31,10 +31,11 @@ DTSTART:20261024T065604Z
 DTEND:20261024T070658Z
 SUMMARY:ISS pass · look WNW\, up to 53°
 DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nRises: WNW\nHighest: SSW\, 53° up\,
-  5m 27s after it rises\nSets: ESE\, 10m 54s after it rises\nThis is a pass
-  above the horizon\, not a viewing window: the satellite may be in Earth's
-  shadow or the sky too bright. khonsu tonight lists viewing windows. Brigh
- tness\, weather and obstructions may prevent a sighting.
+  5m 27s after it rises\nSets: ESE\, 10m 54s after it rises\nBrightness if 
+ the sky is clear: easy to see\, magnitude 0.4 at its highest (estimate)\nT
+ his is a pass above the horizon\, not a viewing window: the satellite may 
+ be in Earth's shadow or the sky too bright. khonsu tonight lists viewing w
+ indows. Brightness\, weather and obstructions may prevent a sighting.
 TRANSP:TRANSPARENT
 BEGIN:VALARM
 ACTION:DISPLAY

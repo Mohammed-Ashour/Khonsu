@@ -67,6 +67,7 @@ khonsu passes 25544 --lat 51.48 --lon 0 --duration 72h --format ics > iss-passes
 
 - Each pass or viewing window is one event with UTC `DTSTART`/`DTEND`, CRLF line endings, lines folded at 75 octets and escaped text.
 - `tonight` events are viewing windows: the summary reads like `ISS visible · look SW`, and the description gives where it appears, how high it climbs and where it fades or ends, with elevations and minutes from the start. `passes` events are geometric passes, labelled as such (`ISS pass · look W, up to 53°`), with a note that they are not viewing windows.
+- Descriptions add a `Brightness:` line with the [estimate](visibility.md#brightness-estimate) where Khonsu has one: always for `tonight` (saying *unknown* when it has none), and for `passes` only when the highest point is sunlit in a dark sky.
 - Every description ends with "Brightness, weather and obstructions may prevent a sighting." Each event has a display reminder 10 minutes before it starts.
 - UIDs look like `25544-20261024T0530Z-visible@khonsu`: the catalog ID, the time of the highest point rounded to 30 minutes, and the kind. Exporting again after the elements update shifts times by seconds, and the rounding keeps the UID, so a calendar app updates the event instead of adding a copy. Passes of one satellite over one place are always more than 30 minutes apart.
 - Calendars never include the observer's coordinates, because calendar files are often synced or shared. The text output of `tonight` still prints them.

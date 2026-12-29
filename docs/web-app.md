@@ -53,7 +53,7 @@ The app has one reading column beside the globe and three modes, **Sky**, **Eart
 
 - Positions between one-minute samples are interpolated. The app does not run SGP4 in the browser.
 - The globe is a sphere. Day and night use the Sun's direction, without twilight or atmosphere modelling.
-- Visibility has the [same criteria and limits](visibility.md) as `khonsu tonight`, including no weather or brightness. Cloud cover is shown beside each pass, but it does not change which passes count as visible.
+- Visibility has the [same criteria and limits](visibility.md) as `khonsu tonight`, including no weather. Brightness is the same [estimate](visibility.md#brightness-estimate), known only for a few objects. Cloud cover is shown beside each pass, but it does not change which passes count as visible.
 - The browser needs WebGL for the globe. Without it, the details and passes still work.
 - CelesTrak [limits repeat downloads](https://celestrak.org/usage-policy.php), and its responses can take a few seconds. Only the first request for data waits for it. A loaded group also provides all of its satellites, expired data is shown at once while newer data loads in the background, and failed requests back off. Searching uses the same saved data. Large groups such as Starlink take longer the first time.
 
@@ -65,8 +65,8 @@ The server also exposes these JSON routes. The `/api/v1` routes other than searc
 |---|---|---|
 | `/api/v1/position` | `time` | Position |
 | `/api/v1/report` | `time` | Position, orbit estimates and the orbit explanation |
-| `/api/v1/passes` | observer (required), `start`, `duration` (default 24h, 1m to 168h), `step` (default 1m, 1s to 1h, up to 250,000 samples per request), `format` (`json` or `ics`) | Passes, or an iCalendar file with `format=ics` |
-| `/api/v1/tonight` | observer (required), `time`, `min_elevation` (default 10), `max_sun_elevation` (default -6), `format` (`json` or `ics`) | Viewing windows in the next dark period, or an iCalendar file with `format=ics` |
+| `/api/v1/passes` | observer (required), `start`, `duration` (default 24h, 1m to 168h), `step` (default 1m, 1s to 1h, up to 250,000 samples per request), `min_elevation` (default 0: the elevation mask passes rise and set at, see [visibility](visibility.md#passes-above-an-elevation-mask)), `format` (`json` or `ics`) | Passes, with a `brightness` estimate where known, or an iCalendar file with `format=ics` |
+| `/api/v1/tonight` | observer (required), `time`, `min_elevation` (default 10), `max_sun_elevation` (default -6), `format` (`json` or `ics`) | Viewing windows in the next dark period, each with a `brightness` estimate where known ([how](visibility.md#brightness-estimate)), or an iCalendar file with `format=ics` |
 | `/api/v1/track` | `start`, `duration` (default 24h, 1m to 168h), `step` (default 1m, 1s to 1h), optional observer | Sampled path, up to 20,000 samples |
 | `/api/v1/look` | observer (required), `start` and `end` (both required in practice), `samples` (default 60, 2 to 512) | Sky path |
 | `/api/v1/settings` | | Plain JSON: `observer` (`lat`, `lon`, `alt` in km, optional `name`) saved by `khonsu setup` or the TUI, or `null`; `utc` when a time-zone choice is saved. The observer is only returned when the server listens on a loopback address. See [privacy](#privacy-and-security) |

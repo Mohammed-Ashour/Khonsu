@@ -300,6 +300,15 @@ func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	minElevation, err := queryFloat(r, "min_elevation", 0)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if err := orbit.ValidateMinElevation(minElevation); err != nil {
+		writeFailure(w, requestError{http.StatusBadRequest, err})
+		return
+	}
 	step, err := queryDuration(r, "step", time.Minute, time.Second, time.Hour)
 	if err != nil {
 		writeFailure(w, err)
@@ -320,8 +329,12 @@ func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := computeContext(r)
 	defer cancel()
-	passes, err := orbit.PlanPassesElementsContext(ctx, loaded.prop, obs, start, duration, step)
+	passes, err := orbit.PlanPassesAboveContext(ctx, loaded.prop, obs, start, duration, step, minElevation)
 	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if err := output.AddPassBrightness(ctx, loaded.prop, obs, loaded.record.CatalogID, passes, minElevation); err != nil {
 		writeFailure(w, err)
 		return
 	}
@@ -331,7 +344,7 @@ func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
 		writeCalendar(w, output.PassesCalendar(loaded.record.Name, loaded.record.CatalogID, passes, time.Now()), output.ICSFilename(loaded.record.CatalogID, "passes", start))
 		return
 	}
-	writeResult(w, "passes", output.PassPlanV1(loaded.record.CatalogID, obs, start, duration, step, passes), loaded.provenance, warnings)
+	writeResult(w, "passes", output.PassPlanV1(loaded.record.CatalogID, obs, start, duration, step, minElevation, passes), loaded.provenance, warnings)
 }
 
 func (a api) tonightV1(w http.ResponseWriter, r *http.Request) {
@@ -382,8 +395,12 @@ func (a api) tonightV1(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	if err := orbit.AddVisibleBrightness(ctx, loaded.prop, obs, loaded.record.CatalogID, plan.Passes); err != nil {
+		writeFailure(w, err)
+		return
+	}
 	warnings := append(loaded.warnings, output.DistantEpochWarning(loaded.provenance.ElementEpoch, from)...)
-	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."})
+	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate and brightness a rough one, given only for a few well-documented objects. Weather and local obstructions are not considered."})
 	if format == "ics" {
 		writeCalendar(w, output.TonightCalendar(loaded.record.Name, loaded.record.CatalogID, plan.Passes, time.Now()), output.ICSFilename(loaded.record.CatalogID, "tonight", from))
 		return

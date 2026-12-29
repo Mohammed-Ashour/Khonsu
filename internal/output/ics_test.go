@@ -49,6 +49,7 @@ func TestTonightCalendarGolden(t *testing.T) {
 			Peak:         orbit.LookPoint{Time: at("2026-10-24T05:24:46Z"), AzimuthDeg: 1.6, ElevationDeg: 85.5},
 			End:          orbit.LookPoint{Time: at("2026-10-24T05:27:10Z"), AzimuthDeg: 92, ElevationDeg: 31},
 			EndsInShadow: true,
+			Brightness:   &orbit.Brightness{Magnitude: -3.14, BrightestMagnitude: -3.3},
 		},
 		{
 			Start: orbit.LookPoint{Time: at("2026-10-24T06:58:00Z"), AzimuthDeg: 280, ElevationDeg: 10},
@@ -62,7 +63,7 @@ func TestTonightCalendarGolden(t *testing.T) {
 	}
 	checkGolden(t, "tonight.ics", got)
 	text := string(got)
-	for _, want := range []string{"SUMMARY:ISS visible · look SW", "Appears: SW\\, 12° up", "Highest: N\\, 86° up", "Fades: E", "Ends: SE", "Brightness\\, weather and obstructions may prevent a sighting.", "TRIGGER:-PT10M", "UID:25544-20261024T0530Z-visible@khonsu"} {
+	for _, want := range []string{"SUMMARY:ISS visible · look SW", "Appears: SW\\, 12° up", "Highest: N\\, 86° up", "Fades: E", "Ends: SE", "Brightness\\, weather and obstructions may prevent a sighting.", "TRIGGER:-PT10M", "UID:25544-20261024T0530Z-visible@khonsu", "Brightness: very bright\\, magnitude −3.1 at its highest (estimate)", "Brightness: " + BrightnessUnknown} {
 		if !strings.Contains(strings.ReplaceAll(text, "\r\n ", ""), want) {
 			t.Errorf("calendar lacks %q", want)
 		}
@@ -72,7 +73,7 @@ func TestTonightCalendarGolden(t *testing.T) {
 func TestPassesCalendarGoldenAndClipping(t *testing.T) {
 	passes := []orbit.Pass{
 		{Start: at("2026-10-24T05:01:11Z"), End: at("2026-10-24T05:06:00Z"), MaxTime: at("2026-10-24T05:01:11Z"), MaxElevationDeg: 20, StartClipped: true, StartAzimuthDeg: 100, MaxAzimuthDeg: 100, EndAzimuthDeg: 150},
-		{Start: at("2026-10-24T06:56:04Z"), End: at("2026-10-24T07:06:58Z"), MaxTime: at("2026-10-24T07:01:31Z"), MaxElevationDeg: 52.562, StartAzimuthDeg: 283.3, MaxAzimuthDeg: 201.7, EndAzimuthDeg: 120},
+		{Start: at("2026-10-24T06:56:04Z"), End: at("2026-10-24T07:06:58Z"), MaxTime: at("2026-10-24T07:01:31Z"), MaxElevationDeg: 52.562, StartAzimuthDeg: 283.3, MaxAzimuthDeg: 201.7, EndAzimuthDeg: 120, Brightness: &orbit.Brightness{Magnitude: 0.44}},
 		{Start: at("2026-10-25T04:59:00Z"), End: at("2026-10-25T05:01:11Z"), MaxTime: at("2026-10-25T05:01:11Z"), MaxElevationDeg: 8, EndClipped: true, StartAzimuthDeg: 266, MaxAzimuthDeg: 300, EndAzimuthDeg: 300},
 	}
 	got, err := PassesCalendar("ISS (ZARYA)", "25544", passes, at("2026-10-24T05:01:11Z")).Bytes()
@@ -81,7 +82,7 @@ func TestPassesCalendarGoldenAndClipping(t *testing.T) {
 	}
 	checkGolden(t, "passes.ics", got)
 	unfolded := strings.ReplaceAll(string(got), "\r\n ", "")
-	for _, want := range []string{"Already above the horizon when the window starts", "Still above the horizon when the window ends", "not a viewing window", "SUMMARY:ISS pass · look WNW\\, up to 53°"} {
+	for _, want := range []string{"Already above the horizon when the window starts", "Still above the horizon when the window ends", "not a viewing window", "SUMMARY:ISS pass · look WNW\\, up to 53°", "Brightness if the sky is clear: easy to see\\, magnitude 0.4 at its highest (estimate)"} {
 		if !strings.Contains(unfolded, want) {
 			t.Errorf("calendar lacks %q", want)
 		}

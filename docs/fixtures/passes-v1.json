@@ -24,7 +24,20 @@
         "end_clipped": false,
         "start_azimuth_deg": 271.5486194109011,
         "maximum_azimuth_deg": 7.167756473403074,
-        "end_azimuth_deg": 92.18637196587844
+        "end_azimuth_deg": 92.18637196587844,
+        "brightness": {
+          "basis": "estimate",
+          "magnitude": -3.8,
+          "label": "very bright",
+          "at": "2026-10-24T05:24:46Z",
+          "range_km": 431,
+          "phase_angle_deg": 78.1,
+          "brightest_magnitude": -4,
+          "brightest_at": "2026-10-24T05:24:26Z",
+          "standard_magnitude": -1.8,
+          "source": "Heavens-Above, ISS",
+          "source_url": "https://www.heavens-above.com/SatInfo.aspx?satid=25544"
+        }
       },
       {
         "start": "2026-10-24T06:56:04Z",
@@ -89,7 +102,20 @@
         "end_clipped": false,
         "start_azimuth_deg": 266.43441566131537,
         "maximum_azimuth_deg": 1.054277592179801,
-        "end_azimuth_deg": 87.2913739241855
+        "end_azimuth_deg": 87.2913739241855,
+        "brightness": {
+          "basis": "estimate",
+          "magnitude": -3.9,
+          "label": "very bright",
+          "at": "2026-10-25T04:37:16Z",
+          "range_km": 430,
+          "phase_angle_deg": 70.7,
+          "brightest_magnitude": -3.9,
+          "brightest_at": "2026-10-25T04:37:16Z",
+          "standard_magnitude": -1.8,
+          "source": "Heavens-Above, ISS",
+          "source_url": "https://www.heavens-above.com/SatInfo.aspx?satid=25544"
+        }
       }
     ]
   },

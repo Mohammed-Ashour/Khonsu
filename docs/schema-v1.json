@@ -417,7 +417,9 @@
           "pattern": "Z$"
         },
         "minimum_elevation_deg": {
-          "const": 0
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90
         },
         "sample_step_seconds": {
           "type": "number",
@@ -492,6 +494,9 @@
                 "type": "number",
                 "minimum": 0,
                 "exclusiveMaximum": 360
+              },
+              "brightness": {
+                "$ref": "#/$defs/brightness"
               }
             },
             "required": [
@@ -659,6 +664,9 @@
               },
               "ends_in_shadow": {
                 "type": "boolean"
+              },
+              "brightness": {
+                "$ref": "#/$defs/brightness"
               }
             },
             "required": [
@@ -1021,6 +1029,9 @@
             },
             "ends_in_shadow": {
               "type": "boolean"
+            },
+            "brightness": {
+              "$ref": "#/$defs/brightness"
             }
           },
           "required": [
@@ -1041,6 +1052,72 @@
         "minimum_elevation_deg",
         "maximum_sun_elevation_deg",
         "pass"
+      ]
+    },
+    "brightness": {
+      "description": "Estimated apparent visual magnitude (lower is brighter). Additive in schema 1.0: present only for objects with a curated standard magnitude. See docs/visibility.md.",
+      "type": "object",
+      "properties": {
+        "basis": {
+          "const": "estimate"
+        },
+        "magnitude": {
+          "type": "number"
+        },
+        "label": {
+          "enum": [
+            "very bright",
+            "bright",
+            "easy to see",
+            "faint",
+            "binoculars"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "range_km": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "phase_angle_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "brightest_magnitude": {
+          "type": "number"
+        },
+        "brightest_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "standard_magnitude": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "basis",
+        "magnitude",
+        "label",
+        "at",
+        "range_km",
+        "phase_angle_deg",
+        "brightest_magnitude",
+        "brightest_at",
+        "standard_magnitude",
+        "source",
+        "source_url"
       ]
     }
   }

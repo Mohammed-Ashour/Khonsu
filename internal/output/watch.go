@@ -30,14 +30,11 @@ func WatchAlertV1(name, id, summary string, at time.Time, lead time.Duration, cr
 	if startsIn < 0 {
 		startsIn = 0
 	}
-	point := func(p orbit.LookPoint) LookPointRecord {
-		return LookPointRecord{p.Time.UTC(), p.AzimuthDeg, p.ElevationDeg}
-	}
 	return WatchAlertRecord{
 		Name: name, CatalogID: id, Summary: summary,
 		AlertAt:     at.UTC().Truncate(time.Second),
 		LeadSeconds: lead.Seconds(), StartsInSeconds: startsIn.Seconds(),
 		MinimumElevationDeg: criteria.MinElevationDeg, MaximumSunElevationDeg: criteria.MaxSunElevationDeg,
-		Pass: VisiblePassRecord{point(pass.Start), point(pass.Peak), point(pass.End), pass.EndsInShadow},
+		Pass: VisiblePassV1(pass),
 	}
 }

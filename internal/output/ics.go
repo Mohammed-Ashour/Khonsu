@@ -48,6 +48,7 @@ func TonightCalendar(name, id string, passes []orbit.VisiblePass, generated time
 			fmt.Sprintf("Appears: %s, %.0f° up", orbit.CompassPoint(p.Start.AzimuthDeg), p.Start.ElevationDeg),
 			highest,
 			fmt.Sprintf("%s: %s, %.0f° up, %s after it appears", last, orbit.CompassPoint(p.End.AzimuthDeg), p.End.ElevationDeg, shortDuration(p.End.Time.Sub(p.Start.Time))),
+			"Brightness: " + BrightnessPhrase(p.Brightness),
 			SightingCaveat + " Times and directions are estimates from orbital elements.",
 		}, "\n")
 		c.Events = append(c.Events, event(id, "visible", p.Peak.Time, p.Start.Time, p.End.Time, summary, description, generated))
@@ -75,13 +76,13 @@ func PassesCalendar(name, id string, passes []orbit.Pass, generated time.Time) i
 		if offset := p.MaxTime.Sub(p.Start).Round(time.Second); offset > 0 {
 			highest += fmt.Sprintf(", %s %s", shortDuration(offset), since)
 		}
-		description := strings.Join([]string{
-			identity(name, id),
-			rises,
-			highest,
-			sets,
-			"This is a pass above the horizon, not a viewing window: the satellite may be in Earth's shadow or the sky too bright. khonsu tonight lists viewing windows. " + SightingCaveat,
-		}, "\n")
+		lines := []string{identity(name, id), rises, highest, sets}
+		if p.Brightness != nil {
+			lines = append(lines, "Brightness if the sky is clear: "+BrightnessPhrase(p.Brightness))
+		}
+		description := strings.Join(append(lines,
+			"This is a pass above the horizon, not a viewing window: the satellite may be in Earth's shadow or the sky too bright. khonsu tonight lists viewing windows. "+SightingCaveat,
+		), "\n")
 		c.Events = append(c.Events, event(id, "pass", p.MaxTime, p.Start, p.End, summary, description, generated))
 	}
 	return c

@@ -219,7 +219,7 @@ Your copy of Khonsu fetches this data at runtime and credits it on screen, under
 
 ## Limits
 
-- Viewing windows are geometric estimates found at one-minute steps, so a very short pass can be missed. Brightness isn't considered. See [visibility estimates](docs/visibility.md).
+- Viewing windows are geometric estimates found at one-minute steps, so a very short pass can be missed. Brightness is a rough estimate for the ISS, the Chinese space station, Hubble and Envisat only, and unknown for everything else; tumbling, flares and panel orientation are not modelled. See [visibility estimates](docs/visibility.md).
 - Predictions drift as orbital elements age, so Khonsu shows when they were last updated.
 - Orbit explanations are estimates from the elements. Their tolerances are documented in [orbit estimates](docs/orbit-estimates.md#why-its-up-there).
 - Newer objects have catalog numbers too long for TLE text. Khonsu uses GP JSON throughout, and only `khonsu tle` is limited.

@@ -41,6 +41,8 @@ type LookPoint struct {
 type VisiblePass struct {
 	Start, Peak, End LookPoint
 	EndsInShadow     bool
+	// Brightness is set by AddVisibleBrightness, or nil when unknown.
+	Brightness *Brightness
 }
 
 // DarkWindow is a period in which the Sun stays at or below a limit. Clipped

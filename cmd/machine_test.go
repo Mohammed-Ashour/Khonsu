@@ -90,3 +90,43 @@ func TestMachineStdinAndEquivalentTimestamps(t *testing.T) {
 		previous = out.String()
 	}
 }
+
+func TestPassesMinElevationFlag(t *testing.T) {
+	run := func(args ...string) string {
+		t.Helper()
+		c := newPassesCommand()
+		var stdout, stderr bytes.Buffer
+		c.Writer, c.ErrWriter = &stdout, &stderr
+		base := []string{c.Name, "--file", "../examples/tui-demo/iss.tle", "--time", "2026-10-24T05:01:11Z", "--lat", "51.48", "--lon", "0"}
+		if err := c.Run(context.Background(), append(base, args...)); err != nil {
+			t.Fatal(err, stderr.String())
+		}
+		return stdout.String()
+	}
+	all := run()
+	high := run("--min-elevation", "20")
+	if strings.Count(all, " | max ") != 6 || strings.Count(high, " | max ") != 4 {
+		t.Fatalf("passes: %d by default, %d above 20°\n%s\n%s", strings.Count(all, " | max "), strings.Count(high, " | max "), all, high)
+	}
+	if !strings.Contains(high, "Rise and set are where it crosses 20° elevation.") || strings.Contains(all, "Rise and set are where") {
+		t.Errorf("mask note missing or misplaced:\n%s", high)
+	}
+	if !strings.Contains(all, "very bright, magnitude −") {
+		t.Errorf("no brightness on a dark, sunlit pass:\n%s", all)
+	}
+	var doc struct {
+		Data struct {
+			MinimumElevationDeg float64 `json:"minimum_elevation_deg"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(run("--min-elevation", "20", "--format", "json")), &doc); err != nil || doc.Data.MinimumElevationDeg != 20 {
+		t.Fatalf("json minimum_elevation_deg = %v, %v", doc.Data.MinimumElevationDeg, err)
+	}
+	c := newPassesCommand()
+	var stdout, stderr bytes.Buffer
+	c.Writer, c.ErrWriter = &stdout, &stderr
+	c.ExitErrHandler = func(context.Context, *cli.Command, error) {}
+	if err := c.Run(context.Background(), []string{c.Name, "--file", "../examples/tui-demo/iss.tle", "--lat", "51.48", "--lon", "0", "--min-elevation", "90"}); err == nil {
+		t.Error("a 90° mask should be rejected")
+	}
+}

@@ -34,7 +34,7 @@ func newTonightCommand() *cli.Command {
 		Name:        "tonight",
 		Usage:       "List viewing windows in the next dark period: passes when the satellite is sunlit in your dark sky",
 		ArgsUsage:   "[NORAD-ID]",
-		Description: "Checks the next dark period for passes where the satellite is sunlit and above the minimum elevation. Without an ID, it uses the ISS. Weather, brightness and obstructions are not considered, so a faint satellite may not be seen.",
+		Description: "Checks the next dark period for passes where the satellite is sunlit and above the minimum elevation. Without an ID, it uses the ISS. Brightness is an estimate for a few well-documented objects and unknown for the rest. Weather and obstructions are not considered, so a faint satellite may not be seen.",
 		Flags:       flags,
 		Action:      planTonight,
 	}
@@ -70,7 +70,10 @@ func planTonight(ctx context.Context, c *cli.Command) error {
 		return commandError(c, err)
 	}
 	darkWindow, passes := plan.Window, plan.Passes
-	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."})
+	if err := orbit.AddVisibleBrightness(ctx, prop, obs, record.CatalogID, passes); err != nil {
+		return commandError(c, err)
+	}
+	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate and brightness a rough one, given only for a few well-documented objects. Weather and local obstructions are not considered."})
 	switch c.String("format") {
 	case "json":
 		return emitResult(c, "tonight", output.TonightV1(record.Name, record.CatalogID, obs, darkWindow, criteria, passes), provenance, warnings)
@@ -120,6 +123,7 @@ func writeTonight(w io.Writer, record elements.Record, obs orbit.Observer, windo
 			last = "fades"
 		}
 		fmt.Fprintln(w, describePoint(last, pass.End, location))
+		fmt.Fprintf(w, "  brightness: %s\n", output.BrightnessPhrase(pass.Brightness))
 	}
 }
 

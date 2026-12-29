@@ -13,8 +13,9 @@ DTEND:20261024T052710Z
 SUMMARY:ISS visible · look SW
 DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nAppears: SW\, 12° up\nHighest: N\, 
  86° up\, 4m 06s later\nFades: E\, 31° up\, 6m 30s after it appears\nBrig
- htness\, weather and obstructions may prevent a sighting. Times and direct
- ions are estimates from orbital elements.
+ htness: very bright\, magnitude −3.1 at its highest (estimate)\nBrightne
+ ss\, weather and obstructions may prevent a sighting. Times and directions
+  are estimates from orbital elements.
 TRANSP:TRANSPARENT
 BEGIN:VALARM
 ACTION:DISPLAY
@@ -30,8 +31,9 @@ DTEND:20261024T070500Z
 SUMMARY:ISS visible · look W
 DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nAppears: W\, 10° up\nHighest: SSW\,
   53° up\, 3m 31s later\nEnds: SE\, 10° up\, 7m 00s after it appears\nBri
- ghtness\, weather and obstructions may prevent a sighting. Times and direc
- tions are estimates from orbital elements.
+ ghtness: unknown (no published standard magnitude for this object)\nBright
+ ness\, weather and obstructions may prevent a sighting. Times and directio
+ ns are estimates from orbital elements.
 TRANSP:TRANSPARENT
 BEGIN:VALARM
 ACTION:DISPLAY

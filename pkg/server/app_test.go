@@ -64,6 +64,36 @@ func TestPassesEndpointMatchesCLIRecord(t *testing.T) {
 	}
 }
 
+func TestPassesMinElevationMasksAndEstimatesBrightness(t *testing.T) {
+	status, body := request(t, appHandler(t), "/api/v1/passes?norad_id=25544&start=2026-10-24T05:01:11Z&duration=24h&step=1m&min_elevation=20"+greenwich)
+	if status != http.StatusOK {
+		t.Fatalf("%d %v", status, body)
+	}
+	data := body["data"].(map[string]any)
+	if data["minimum_elevation_deg"] != 20.0 {
+		t.Fatalf("minimum_elevation_deg = %v", data["minimum_elevation_deg"])
+	}
+	passes := data["passes"].([]any)
+	// Of the six passes above the horizon, four climb above 20°.
+	if len(passes) != 4 {
+		t.Fatalf("got %d passes above 20°", len(passes))
+	}
+	first := passes[0].(map[string]any)
+	// The rise moves from the horizon crossing at 05:19:16 to the 20° crossing.
+	if start := first["start"].(string); start <= "2026-10-24T05:19:16Z" || start >= "2026-10-24T05:24:46Z" {
+		t.Fatalf("first pass starts at %s", start)
+	}
+	brightness, ok := first["brightness"].(map[string]any)
+	if !ok || brightness["basis"] != "estimate" || brightness["label"] != "very bright" || brightness["standard_magnitude"] != -1.8 {
+		t.Fatalf("brightness = %v", first["brightness"])
+	}
+	// The default keeps the horizon, as before.
+	_, body = request(t, appHandler(t), "/api/v1/passes?norad_id=25544&start=2026-10-24T05:01:11Z&duration=24h&step=1m"+greenwich)
+	if got := body["data"].(map[string]any)["minimum_elevation_deg"]; got != 0.0 {
+		t.Fatalf("default minimum_elevation_deg = %v", got)
+	}
+}
+
 func TestEndpointsRejectBadInput(t *testing.T) {
 	handler := appHandler(t)
 	for _, path := range []string{
@@ -76,6 +106,9 @@ func TestEndpointsRejectBadInput(t *testing.T) {
 		"/api/v1/passes?norad_id=25544&step=500ms" + greenwich,
 		"/api/v1/passes?norad_id=25544&duration=168h&step=1s" + greenwich,
 		"/api/v1/tonight?norad_id=25544&min_elevation=95" + greenwich,
+		"/api/v1/passes?norad_id=25544&min_elevation=90" + greenwich,
+		"/api/v1/passes?norad_id=25544&min_elevation=-1" + greenwich,
+		"/api/v1/passes?norad_id=25544&min_elevation=high" + greenwich,
 		"/api/v1/tonight?norad_id=25544&max_sun_elevation=5" + greenwich,
 		"/api/v1/track?norad_id=25544&duration=168h&step=1s",
 		"/api/v1/track?norad_id=25544&lat=51",
@@ -106,6 +139,10 @@ func TestTonightEndpoint(t *testing.T) {
 	data := body["data"].(map[string]any)
 	if len(data["passes"].([]any)) != 1 || data["dark_start"] == nil {
 		t.Fatalf("data = %v", data)
+	}
+	brightness, ok := data["passes"].([]any)[0].(map[string]any)["brightness"].(map[string]any)
+	if !ok || brightness["source_url"] != "https://www.heavens-above.com/SatInfo.aspx?satid=25544" {
+		t.Fatalf("tonight brightness = %v", brightness)
 	}
 	status, body = request(t, appHandler(t), "/api/v1/tonight?norad_id=25544&time=2026-06-21T00:00:00Z&lat=78&lon=15")
 	if status != http.StatusOK || body["data"].(map[string]any)["dark_start"] != nil {
