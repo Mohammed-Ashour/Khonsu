@@ -727,3 +727,86 @@ input::placeholder { color: var(--text-placeholder); opacity: 1; }
 
 @media (max-width: 1099px) { .sky-popover { left: calc(min(var(--catalog-width, 320px), 340px) + var(--s-3)); } }
 @media (max-width: 699px) { .sky-popover { left: var(--s-2); right: var(--s-2); top: auto; bottom: calc(var(--tabbar-h) + var(--s-2)); width: auto; max-height: 60dvh; } }
+
+/* Hero actions: calendar and reminder sit above the hero's full-card link. */
+/* Only the buttons sit above the link; the gaps between them still open the passes. */
+.headline > .headline-actions { grid-column: 1 / -1; position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); pointer-events: none; }
+.headline-actions > * { pointer-events: auto; }
+.headline .headline-actions .btn { margin-top: 0; }
+.headline > .reminder-note { grid-column: 1 / -1; }
+.pass-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); margin-top: var(--s-2); }
+.btn.is-set { border-color: var(--accent-line); color: var(--accent); }
+.reminder-note { margin-top: var(--s-2); color: var(--text-2); font-size: var(--fs-xs); }
+.pass-actions + .reminder-note { text-align: center; }
+.pass-flag { display: inline-flex; align-items: center; gap: var(--s-1); }
+
+/* A reminder that came due while the tab was open, shown in the page as well. */
+.reminder-notice { position: fixed; z-index: 20; top: calc(var(--topbar-h) + var(--s-3)); right: var(--s-3); width: min(360px, calc(100% - 2 * var(--s-3))); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding: var(--s-3) var(--s-4); border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--bg-2); box-shadow: var(--e-2); }
+.reminder-notice strong { font-size: var(--fs-md); }
+.reminder-notice p { grid-column: 1; color: var(--text-2); font-size: var(--fs-sm); }
+.reminder-notice .btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+
+/* The after-dusk offer of night mode, made once. */
+.night-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+.night-offer p { flex: 1 1 180px; color: var(--text-1); font-size: var(--fs-sm); }
+.night-offer div { display: flex; gap: var(--s-2); }
+
+/* Place search in the location sheet: a combobox over a list built into Khonsu. */
+.place-search { margin-top: var(--s-4); }
+.place-note, .place-status { margin-top: var(--s-1); }
+.place-options { max-height: 248px; margin: var(--s-2) calc(-1 * var(--s-2)) 0; overflow-y: auto; }
+.place-options:empty { display: none; }
+.place-option { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); min-height: var(--control-md); padding: var(--s-2); border-radius: var(--r-sm); color: var(--text-1); cursor: pointer; }
+.place-option strong { font-weight: var(--fw-medium); }
+.place-option:hover { background: var(--hover); }
+.place-option[aria-selected="true"] { background: var(--selected); outline: 1px solid var(--accent-line); outline-offset: -1px; }
+.place-option span { color: var(--text-3); font-size: var(--fs-sm); }
+.place-search + .observer-actions { margin-top: var(--s-3); }
+
+/* Keyboard shortcuts dialog */
+.shortcuts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2) var(--s-4); margin-top: var(--s-3); align-items: baseline; }
+.shortcuts dt { display: flex; gap: var(--s-1); }
+.shortcuts dd { margin: 0; color: var(--text-2); }
+kbd { display: inline-grid; place-items: center; min-width: 26px; height: 24px; padding: 0 var(--s-1); border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg-1); color: var(--text-1); font-family: var(--font-sans); font-size: var(--fs-xs); }
+
+/* Red night mode: deep red on black, for dark-adapted eyes outdoors. Every colour token is
+   pure red (no green or blue light), surfaces are black, and anything drawn in its own
+   colours (the globe, satellite colours, diagrams, legends) goes through a red filter. */
+:root[data-theme="night"] {
+  --bg-0: #000000;
+  --bg-1: #050000;
+  --bg-2: #0d0000;
+  --bg-3: #240000;
+  --overlay: rgb(5 0 0 / .94);
+  --overlay-solid: #050000;
+  --line: rgb(255 0 0 / .24);
+  --line-soft: rgb(255 0 0 / .13);
+  --line-strong: rgb(255 0 0 / .45);
+  --hover: rgb(255 0 0 / .1);
+  --selected: rgb(255 0 0 / .17);
+  --text-1: #ff0000;
+  --text-2: #f20000;
+  --text-3: #ee0000;
+  --text-placeholder: #ee0000;
+  --accent: #ff0000;
+  --accent-ink: #000000;
+  --accent-soft: rgb(255 0 0 / .14);
+  --accent-line: rgb(255 0 0 / .6);
+  --info: #ff0000;
+  --ok: #ff0000;
+  --ok-soft: rgb(255 0 0 / .14);
+  --warn: #ff0000;
+  --warn-soft: rgb(255 0 0 / .16);
+  --danger: #ff0000;
+  --danger-line: rgb(255 0 0 / .5);
+  --white: #000000;
+}
+/* A filled red button would be the brightest thing on screen, so the primary action is outlined. */
+:root[data-theme="night"] :is(.btn-primary, .primary-button) { background: transparent; border-color: var(--accent); color: var(--accent); }
+:root[data-theme="night"] :is(.btn-primary, .primary-button):hover { background: var(--accent-soft); color: var(--accent); }
+:root[data-theme="night"] ::selection { background: rgb(255 0 0 / .3); color: var(--text-1); }
+:root[data-theme="night"] .viewport { background: #000000; }
+:root[data-theme="night"] .dialog::backdrop { background: rgb(0 0 0 / .75); }
+:root[data-theme="night"] :is(.dot, .swatch, .sky-plot, .kind-graphic, .kind-observation, .chart, .imagery-legend-image, .imagery-credit img) { filter: url(#f-night); }
+/* The globe and its imagery are dimmed as well as reddened: daylight pictures are bright. */
+:root[data-theme="night"] .scene canvas { filter: url(#f-night-dim); }

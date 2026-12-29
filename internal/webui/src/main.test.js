@@ -462,8 +462,12 @@ for (const visible of [true, false]) {
         formatCountdown: () => 'in 1 day', formatClock: () => '20:00:00', relativeDay: () => 'tomorrow', compassWord: () => 'southwest',
         SIGHTING_CAVEAT: 'Weather and brightness are not included.', PLAN_HOURS: 48,
         showDetail() {}, showTab() {}, openObserverDialog() {}, compass: () => ({ className: 'compass' }),
+        windowActions: (entry, window, place) => [{ className: `actions-${place}`, textContent: `${entry.name} ${window.start.azimuth_deg}` }],
       });
       app.renderHeadline();
+      // Only a viewing window can go in a calendar or get a reminder.
+      const actions = headline.children.filter((node) => node.className === 'actions-hero');
+      assert.deepEqual(actions.map((node) => node.textContent), visible ? ['ISS 225'] : []);
       const safety = headline.children.filter((node) => node.className.includes('plan-warning')).map((node) => node.textContent).join(' ');
       for (const warning of warnings) assert.ok(safety.includes(warning.message));
       assert.match(safety, /Weather and brightness/);
@@ -512,4 +516,118 @@ test('a failed refresh stops asking and is no longer treated as updating', () =>
   app.noteFreshness(entry);
   assert.deepEqual(timers, []);
   assert.equal(app.isRefreshing(entry), false, 'so an old copy can be flagged');
+});
+
+// A minimal element for the functions below: enough DOM to build and read buttons.
+function fakeNode(tag, className = '', text = '') {
+  return {
+    tag, className, textContent: text, dataset: {}, children: [], listeners: {}, attributes: {},
+    append(...nodes) { this.children.push(...nodes); },
+    prepend(...nodes) { this.children.unshift(...nodes); },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+  };
+}
+
+function shortcutApp({ dialog = null } = {}) {
+  const calls = [];
+  const modes = { 'mode-sky': 'true', 'layers-open': 'false', 'learn-open': 'false' };
+  const nodes = {
+    'filter-input': { focus: () => calls.push('focus search') },
+    'play-button': { click: () => calls.push('play') },
+    ...Object.fromEntries(Object.keys(modes).map((id) => [id, {
+      getAttribute: () => modes[id],
+      click: () => { calls.push(`mode ${id}`); for (const key of Object.keys(modes)) modes[key] = String(key === id); },
+      focus() {},
+    }])),
+  };
+  const app = actualFunctions(['shortcutTarget', 'handleShortcut'], {
+    byId: (id) => nodes[id],
+    document: { querySelector: () => dialog },
+    setSearchOpen: (open) => calls.push(`search ${open}`),
+    setLive: (live) => calls.push(`live ${live}`),
+  }, source.match(/^const MODES = .*$/m)[0]);
+  const press = (key, target = { closest: () => null }, extra = {}) => {
+    const event = { key, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
+    app.handleShortcut(event);
+    return event.defaultPrevented;
+  };
+  return { press, calls };
+}
+
+test('keyboard shortcuts search, switch modes, play and go live', () => {
+  const { press, calls } = shortcutApp();
+  assert.equal(press('/'), true);
+  assert.equal(press(']'), true);
+  press(']');
+  press(']');
+  press('[');
+  press(' ');
+  press('L');
+  assert.deepEqual(calls, ['focus search', 'search true', 'mode layers-open', 'mode learn-open', 'mode mode-sky', 'mode learn-open', 'play', 'live true']);
+});
+
+test('keyboard shortcuts never fire while typing, in a dialog, with modifiers or on a control', () => {
+  const inField = { closest: (selector) => (selector.includes('input') ? {} : null) };
+  const onButton = { closest: (selector) => (selector.startsWith('button') ? {} : null) };
+  const { press, calls } = shortcutApp();
+  assert.equal(press('/', inField), false);
+  assert.equal(press('l', { isContentEditable: true, closest: () => null }), false);
+  assert.equal(press(']', undefined, { ctrlKey: true }), false);
+  assert.equal(press('[', undefined, { metaKey: true }), false);
+  // Space on a focused button presses that button, not the timeline.
+  assert.equal(press(' ', onButton), false);
+  assert.equal(press('x'), false);
+  assert.deepEqual(calls, []);
+  const modal = shortcutApp({ dialog: {} });
+  assert.equal(modal.press('/'), false);
+  assert.deepEqual(modal.calls, []);
+});
+
+test('a viewing window offers a calendar file and a reminder that toggles', async () => {
+  const start = Date.now() + 3 * 3600000;
+  const visible = { start: { at: new Date(start).toISOString(), azimuth_deg: 225 }, peak: { at: new Date(start + 120000).toISOString(), elevation_deg: 40, azimuth_deg: 180 }, end: { at: new Date(start + 300000).toISOString(), azimuth_deg: 90 } };
+  const entry = { id: '25544', name: 'ISS' };
+  const held = new Set();
+  const added = [];
+  const announced = [];
+  const downloads = [];
+  let permission = 'default';
+  const app = actualFunctions(['windowActions', 'windowEvent', 'calendarTime', 'reminderNote', 'notificationsAllowed', 'toggleReminder'], {
+    element: fakeNode, icon: (name) => ({ icon: name }), state: { utc: false }, Date,
+    hhmm: (time) => new Date(time).toISOString().slice(11, 16), compassWord: () => 'southwest', LEAD_MS: 600000,
+    reminderId: (norad, at) => `${norad}@${at}`,
+    reminders: { has: (id) => held.has(id), add: (item) => { added.push(item); held.add(`${item.norad}@${item.start}`); return item; }, cancel: (id) => held.delete(id) },
+    eventFromWindow: (window, meta) => ({ ...meta, start: Date.parse(window.start.at) }),
+    downloadIcs: (event, options) => downloads.push([event, options.formatTime(start)]),
+    announce: (message) => announced.push(message),
+    Notification: { get permission() { return permission; }, requestPermission: async () => { permission = 'denied'; return permission; } },
+  });
+  const [actions, note] = app.windowActions(entry, visible, 'hero');
+  assert.equal(actions.className, 'headline-actions');
+  const [calendar, remind] = actions.children;
+  assert.equal(calendar.textContent, 'Add to calendar');
+  assert.equal(remind.textContent, 'Remind me 10 min before');
+  assert.equal(note.textContent, 'Reminders work only while this tab is open.');
+  calendar.listeners.click();
+  assert.deepEqual(downloads[0][0], { norad: '25544', name: 'ISS', start });
+  assert.match(announced[0], /calendar file/);
+
+  // Permission is asked on the click; a refusal still sets a reminder, shown in the page.
+  await remind.listeners.click();
+  assert.equal(permission, 'denied');
+  assert.deepEqual(JSON.parse(JSON.stringify(added)), [{ norad: '25544', name: 'ISS', start, look: 'southwest' }]);
+  const [again, setNote] = app.windowActions(entry, visible, 'pass');
+  assert.equal(again.className, 'pass-actions');
+  assert.equal(again.children[1].textContent, 'Reminder set · Cancel');
+  assert.match(setNote.textContent, /Keep this tab open.*in this page.*notifications are off/);
+  await again.children[1].listeners.click();
+  assert.equal(held.size, 0);
+  assert.match(announced.at(-1), /cancelled/);
+
+  // A window about to open can still go in a calendar, but is past reminding.
+  const soon = { ...visible, start: { ...visible.start, at: new Date(Date.now() + 30000).toISOString() } };
+  const late = app.windowActions(entry, soon, 'hero');
+  assert.equal(late.length, 1);
+  assert.deepEqual(late[0].children.map((node) => node.textContent), ['Add to calendar']);
 });
