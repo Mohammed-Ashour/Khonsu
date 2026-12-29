@@ -577,12 +577,21 @@ type AppOptions struct {
 	CacheTTL time.Duration
 	// OnReady receives the base URL once the server accepts connections.
 	OnReady func(url string)
+	// Settings reads the settings saved by the CLI and TUI for /api/v1/settings.
+	// It is called on each request, so changes apply without a restart.
+	Settings func() (AppSettings, error)
 }
 
-// newAppHandler combines the JSON API with the web app's static files.
+// newAppHandler combines the JSON API with the web app's static files. Its
+// settings route never shares a saved observer.
 func newAppHandler(source elementSource, feeds *sources.Hub, ui fs.FS) http.Handler {
+	return appHandlerWithSettings(source, feeds, ui, settingsHandler(nil, false))
+}
+
+func appHandlerWithSettings(source elementSource, feeds *sources.Hub, ui fs.FS, settings http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", newHandler(source))
+	mux.Handle("/api/v1/settings", settings)
 	registerDataRoutes(mux, feeds)
 	mux.Handle("/", http.FileServerFS(ui))
 	return securityHeaders(mux)
@@ -620,10 +629,15 @@ func readOnlySameSite(next http.Handler) http.Handler {
 
 // guardLoopback adds the DNS-rebinding check when the listener is on loopback.
 func guardLoopback(listener net.Listener, handler http.Handler) http.Handler {
-	if tcp, ok := listener.Addr().(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
+	if isLoopbackListener(listener) {
 		return loopbackHostsOnly(handler)
 	}
 	return handler
+}
+
+func isLoopbackListener(listener net.Listener) bool {
+	tcp, ok := listener.Addr().(*net.TCPAddr)
+	return ok && tcp.IP.IsLoopback()
 }
 
 // loopbackHostsOnly blocks DNS rebinding: a loopback server is only ever reached by
@@ -668,5 +682,6 @@ func ServeApp(ctx context.Context, options AppOptions) error {
 	if options.OnReady != nil {
 		options.OnReady(appURL(listener.Addr()))
 	}
-	return serveListener(ctx, listener, guardLoopback(listener, newAppHandler(source, feeds, options.UI)))
+	settings := settingsHandler(options.Settings, isLoopbackListener(listener))
+	return serveListener(ctx, listener, guardLoopback(listener, appHandlerWithSettings(source, feeds, options.UI, settings)))
 }

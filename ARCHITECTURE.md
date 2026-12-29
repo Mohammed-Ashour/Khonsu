@@ -56,7 +56,7 @@ internal/sources holds one package per provider (swpc, wikidata, gcat and so on)
 - cmd/tui.go calls pkg/tui.RunContext.
 - cmd/watch.go builds an internal/watch.Watcher from flags, saved settings and the shared catalog store, then checks once (`--once`) or runs until canceled.
 - cmd/server.go calls pkg/server.Serve with context cancellation. It serves the JSON API only, at 127.0.0.1:8080 by default, with the web app's read-only, same-site and loopback-host checks. --static-dir opts in to serving files, such as the legacy public/ prototype. The web app is `khonsu web`.
-- cmd/web.go calls pkg/server.ServeApp with the embedded internal/webui files, or with a local element file instead of the live catalog. It binds first, prints the URL, then opens a browser.
+- cmd/web.go calls pkg/server.ServeApp with the embedded internal/webui files, or with a local element file instead of the live catalog. It binds first, prints the URL, then opens a browser. It also passes a reader for the observer saved by the CLI/TUI; pkg/server serves it at /api/v1/settings only on a loopback listener and does not import pkg/tui.
 - pkg/server.NewHandler exposes the legacy API plus the versioned position, report, passes, tonight, track, look and search endpoints without registering on the global mux.
 - examples/ contains standalone Go examples and the independently packaged Python calendar extension.
 

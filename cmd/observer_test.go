@@ -7,6 +7,24 @@ import (
 	"testing"
 )
 
+func TestWebSettingsReadTheSavedObserver(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if s, err := savedAppSettings(); err != nil || s.Observer != nil {
+		t.Fatalf("unset = %+v, %v", s, err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "khonsu"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "khonsu", "tui.yaml"), []byte("observer:\n  lat: 49.6\n  lon: 6.1\n  alt: 0.3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := savedAppSettings()
+	if err != nil || s.Observer == nil || s.Observer.Lat != 49.6 || s.Observer.Lon != 6.1 || s.Observer.Alt != 0.3 {
+		t.Fatalf("saved = %+v, %v", s, err)
+	}
+}
+
 func TestPassesUsesSavedObserverLikeTonight(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
