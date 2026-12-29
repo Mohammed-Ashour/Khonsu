@@ -227,12 +227,12 @@ Merged on `feat/ui-overhaul`:
 | N5 Brightness estimate | `m = m_std + 5·log10(r/1000) − 2.5·log10(1+cos φ)`. Standard magnitudes are a curated table of four objects (ISS, CSS, HST, Envisat); every other object shows "brightness unknown". Over 7 ISS points it differs from Heavens-Above by 0.29 magnitudes (root mean square). It is shown as one word plus "estimate". |
 | N6 Packaging and shared location | Dockerfile (18.5 MB, runs as non-root). The web app now uses the `khonsu setup` location when the browser has none saved; `/api/v1/settings` gives it out only when the server listens on loopback. Homebrew and Scoop are already configured, but the tap and bucket repositories and the `TAP_GITHUB_TOKEN` secret still have to be created. |
 | UI P1 | Offline place-name search (GeoNames CC BY 4.0, 15,901 places, 295 KB gzipped, loaded the first time the field is focused), red night mode (offered once after dusk) and keyboard shortcuts. |
+| Place search: other names | The place search also matches 16,844 other Latin-script names from GeoNames alternateNamesV2 ("München", "Wien", "Moskva", "Al Qāhirah"). It keeps up to six per place, fewer below 500,000 people, preferring the country's own languages, romanizations and names many languages share. A result found this way shows the matched name first ("München", then "Munich, Bavaria, Germany"). Names in other scripts, codes and historic names are left out. The list is now 913 KB, 400 KB gzipped. |
 
 Verification: 297/297 web tests pass, all 32 Go packages pass, `dist/` matches the source, the fixtures validate against the schema, and the regenerated notices match apart from the Go stdlib copyright lines that depend on the local Go version.
 
 Follow-ups:
 - The hero's two action buttons stack vertically; put them on one row.
-- GeoNames alternate names aren't bundled ("München" doesn't match).
 - Night mode tints the globe with a CSS filter, not real red globe colours.
 - Real-device and outdoor testing.
 - Re-record the README assets.

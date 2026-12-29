@@ -19,7 +19,7 @@ import { auroraChance } from './aurora.js';
 import { downloadIcs, eventFromWindow } from './ics.js';
 import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
 import { createReminders, LEAD_MS, reminderId, reminderText } from './reminders.js';
-import { createPlaceIndex, placeLabel, searchPlaces } from './places.js';
+import { createPlaceIndex, placeLabel, placeOptionText, searchPlaces } from './places.js';
 
 const LIST_LIMIT = 200;
 const PASS_REFRESH_MS = 10 * 60000;
@@ -1571,8 +1571,11 @@ function openObserverDialog() {
 let placeOptions = [];
 let placeActive = -1;
 
-function showPlaces(results, active = -1) {
+let placeQuery = '';
+
+function showPlaces(results, active = -1, query = placeQuery) {
   placeOptions = results;
+  placeQuery = query;
   placeActive = active;
   const input = byId('place-input');
   const list = byId('place-options');
@@ -1581,7 +1584,8 @@ function showPlaces(results, active = -1) {
     option.id = `place-option-${index}`;
     option.setAttribute('role', 'option');
     option.setAttribute('aria-selected', String(index === active));
-    option.append(element('strong', '', place.name), element('span', '', placeLabel(place)));
+    const { title, detail } = placeOptionText(place, query);
+    option.append(element('strong', '', title), element('span', '', detail));
     // Keeps focus in the field, so the click below still sees the combobox.
     option.addEventListener('pointerdown', (event) => event.preventDefault());
     option.addEventListener('click', () => choosePlace(place));
@@ -1618,7 +1622,7 @@ async function searchPlaceInput() {
   // A newer keystroke has already searched.
   if (input.value !== query) return;
   const results = searchPlaces(list, query);
-  showPlaces(results);
+  showPlaces(results, -1, query);
   // The count is for screen readers; the list itself shows it to everyone else.
   status.classList.toggle('sr-only', results.length > 0);
   status.textContent = results.length ? `${results.length} ${results.length === 1 ? 'place' : 'places'}. Use the arrow keys to choose.` : `No town or city matches “${query.trim()}”. The list has places with at least 35,000 people, so try the nearest larger town.`;
