@@ -20,7 +20,6 @@ import { downloadIcs, eventFromWindow } from './ics.js';
 import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
 import { createReminders, LEAD_MS, reminderId, reminderText } from './reminders.js';
 import { createPlaceIndex, placeLabel, searchPlaces } from './places.js';
-import { applyTheme, NIGHT_OFFER_KEY, readTheme, saveTheme, shouldOfferNight } from './theme.js';
 
 const LIST_LIMIT = 200;
 const PASS_REFRESH_MS = 10 * 60000;
@@ -35,8 +34,6 @@ const storage = safeStorage(() => window.localStorage);
 const reminders = createReminders({ storage, notify: (item) => remind(item), onChange: () => renderReminders() });
 const placeIndex = createPlaceIndex();
 migrateStorage(storage);
-// Night mode is applied before anything renders, so a dark-adapted eye never sees the indigo.
-applyTheme(readTheme(storage));
 
 const state = {
   tracked: new Map(),
@@ -927,7 +924,6 @@ async function refreshPlan(force = false) {
   }
   renderPasses();
   renderHeadline();
-  renderNightOffer();
 }
 
 async function refreshReport() {
@@ -2170,51 +2166,6 @@ function setMenuOpen(open, returnFocus = true) {
   else if (returnFocus) byId('menu-open').focus();
 }
 
-// Red night mode, from the menu or the after-dusk offer. Remembered in khonsu.theme.
-function setTheme(theme) {
-  saveTheme(storage, theme);
-  applyTheme(theme);
-  renderTheme();
-}
-
-function renderTheme() {
-  const night = readTheme(storage) === 'night';
-  byId('theme-default').setAttribute('aria-pressed', String(!night));
-  byId('theme-night').setAttribute('aria-pressed', String(night));
-  renderNightOffer();
-}
-
-// Offered once on the Sky home, while the observer's sky is dark. Either answer is remembered.
-function renderNightOffer() {
-  const offer = byId('night-offer');
-  const tonight = state.plan?.tonight;
-  const show = shouldOfferNight({
-    darkStart: tonight?.dark_start,
-    darkEnd: tonight?.dark_end,
-    now: Date.now(),
-    theme: readTheme(storage),
-    offered: storage.getItem(NIGHT_OFFER_KEY) === '1',
-  });
-  if (offer.hidden === !show) return;
-  offer.hidden = !show;
-}
-
-function answerNightOffer(night) {
-  storage.setItem(NIGHT_OFFER_KEY, '1');
-  if (night) setTheme('night');
-  renderNightOffer();
-  byId('catalog-title').focus({ preventScroll: true });
-  announce(night ? 'Night mode is on. Turn it off in More options.' : 'Night mode stays off. It is in More options.');
-}
-
-function wireTheme() {
-  byId('theme-default').addEventListener('click', () => setTheme('default'));
-  byId('theme-night').addEventListener('click', () => setTheme('night'));
-  byId('night-offer-yes').addEventListener('click', () => answerNightOffer(true));
-  byId('night-offer-no').addEventListener('click', () => answerNightOffer(false));
-  renderTheme();
-}
-
 // Keyboard shortcuts: / search, [ and ] modes, space play or pause, L live. None of them
 // fire while typing, inside a dialog, with a modifier held, or on a focused control.
 const MODES = ['mode-sky', 'layers-open', 'learn-open'];
@@ -2431,7 +2382,6 @@ async function start() {
   wireControls();
   wireObserver();
   wireDataDialog();
-  wireTheme();
   wireShortcuts();
   wireLearn();
   wireLayersPanel();
@@ -2445,7 +2395,6 @@ async function start() {
   setInterval(() => {
     refreshPlan();
     refreshHomePlans();
-    renderNightOffer();
   }, 60000);
   // Saved reminders come back with the page; past ones are dropped. A hidden tab's timers are
   // slowed down, so anything that came due meanwhile fires when the tab is shown again.

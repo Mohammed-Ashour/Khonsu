@@ -34,11 +34,6 @@
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><path d="M12 12.5v4M10 14.5h4"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
     <symbol id="i-bell-on" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z" fill="currentColor"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></symbol>
-    <!-- Red night mode: each colour becomes red as bright as it was, with no green or blue left.
-         Red passes through whole, so red already on screen keeps its strength. -->
-    <filter id="f-night" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 .72 .07 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>
-    <filter id="f-night-dim" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".4 .35 .05 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter>
   </svg>
 
   <div class="app">
@@ -74,12 +69,6 @@
             <button id="zone-local" type="button" aria-pressed="true">Local time</button>
             <button id="zone-utc" type="button" aria-pressed="false">UTC</button>
           </div>
-          <p id="theme-label" class="menu-label">Colours</p>
-          <div class="segmented" role="group" aria-labelledby="theme-label">
-            <button id="theme-default" type="button" aria-pressed="true">Normal</button>
-            <button id="theme-night" type="button" aria-pressed="false">Red night mode</button>
-          </div>
-          <p class="menu-label">Red keeps your eyes used to the dark. Turn your screen brightness down too.</p>
           <button id="data-open" class="menu-item" type="button">Data sources &amp; privacy</button>
           <button id="shortcuts-open" class="menu-item" type="button">Keyboard shortcuts</button>
           <p class="menu-about">Khonsu runs on your computer. Your location stays in this browser and never goes into shared links.</p>
@@ -107,13 +96,6 @@
           <section id="headline" class="headline" aria-label="Next viewing window"></section>
           <p id="headline-status" class="sr-only" role="status" aria-atomic="true"></p>
           <p id="action-status" class="sr-only" role="status" aria-atomic="true"></p>
-          <div id="night-offer" class="night-offer" role="group" aria-labelledby="night-offer-text" hidden>
-            <p id="night-offer-text">It's dark out. Switch to night mode?</p>
-            <div>
-              <button id="night-offer-yes" class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>Switch</button>
-              <button id="night-offer-no" class="btn btn-ghost btn-sm" type="button">Not now</button>
-            </div>
-          </div>
           <div class="home-list-head">
             <h2 class="section-label">Your satellites</h2>
             <span id="tracked-count" class="note"></span>
