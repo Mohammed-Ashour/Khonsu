@@ -1,6 +1,6 @@
 // Command notices writes THIRD_PARTY_NOTICES.md: the license text of every module
 // compiled into khonsu, the copied SGP4 engine, the Go standard library and the
-// bundled Three.js. Release archives ship the file, since most of these licenses
+// bundled Three.js and web font. Release archives ship the file, since most of these licenses
 // require their notice to travel with binaries.
 //
 // Run from the repository root, after npm ci in internal/webui:
@@ -68,6 +68,9 @@ func run() error {
 	}
 	if err := add("three.js", "Bundled in the web app (internal/webui/dist/app.js)", "internal/webui/node_modules/three/LICENSE"); err != nil {
 		return fmt.Errorf("%w (run npm ci in internal/webui first)", err)
+	}
+	if err := add("Atkinson Hyperlegible Next", "Bundled in the web app (internal/webui/dist/fonts), from https://github.com/googlefonts/atkinson-hyperlegible-next via @fontsource-variable/atkinson-hyperlegible-next 6.0.0", "internal/webui/src/fonts/OFL.txt"); err != nil {
+		return err
 	}
 	for _, m := range modules {
 		n, err := moduleNotice(m)

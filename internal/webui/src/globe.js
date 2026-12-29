@@ -91,6 +91,7 @@ export function createGlobe(container, { onPick, onSelect }) {
   let anchor = null;
   controls.addEventListener('start', () => {
     anchor = null;
+    flight = null;
   });
   controls.maxDistance = 60;
 
@@ -294,6 +295,7 @@ export function createGlobe(container, { onPick, onSelect }) {
   // Puts the camera on the side of Earth facing a direction, from a distance that keeps it in frame.
   function frameDirection(direction, radius = null) {
     anchor = null;
+    flight = null;
     // Only orbit framing fits a bounding sphere; surface-point views keep their zoom.
     const halfVertical = camera.fov * Math.PI / 360;
     const halfAngle = Math.min(halfVertical, Math.atan(Math.tan(halfVertical) * camera.aspect));
@@ -346,6 +348,37 @@ export function createGlobe(container, { onPick, onSelect }) {
     controls.target.set(0, 0, 0);
     controls.update();
     anchor = { lat, lon };
+  }
+
+  // The app's one authored motion: after the location is saved, the globe turns to face it
+  // along the shortest arc with an exponential ease-out, keeping its zoom. Reduced motion jumps.
+  let flight = null;
+  function turnTo(lat, lon) {
+    setFollowing(false);
+    earth.updateMatrixWorld(true);
+    const target = surfacePoint(lat, lon, 1).applyMatrix4(earth.matrixWorld).normalize();
+    const distance = camera.position.length();
+    const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    anchor = null;
+    controls.target.set(0, 0, 0);
+    if (reduce) {
+      camera.position.copy(target.multiplyScalar(distance));
+      controls.update();
+      return;
+    }
+    flight = { from: camera.position.clone().normalize(), to: target, distance, start: performance.now(), duration: 900 };
+  }
+
+  function stepFlight() {
+    if (!flight) return;
+    const t = Math.min(1, (performance.now() - flight.start) / flight.duration);
+    const eased = t === 1 ? 1 : 1 - 2 ** (-10 * t);
+    const angle = flight.from.angleTo(flight.to);
+    const direction = angle < 1e-6
+      ? flight.to.clone()
+      : flight.from.clone().multiplyScalar(Math.sin((1 - eased) * angle) / Math.sin(angle)).add(flight.to.clone().multiplyScalar(Math.sin(eased * angle) / Math.sin(angle)));
+    camera.position.copy(direction.normalize().multiplyScalar(flight.distance));
+    if (t === 1) flight = null;
   }
 
   function clearPoint() {
@@ -550,7 +583,9 @@ export function createGlobe(container, { onPick, onSelect }) {
       camera.position.setLength(Math.max(controls.minDistance, Math.min(controls.maxDistance, length)));
       controls.update();
     },
+    turnTo,
     render(delta) {
+      stepFlight();
       controls.update(delta);
       renderer.render(scene, camera);
     },

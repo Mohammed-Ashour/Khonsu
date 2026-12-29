@@ -461,7 +461,7 @@ for (const visible of [true, false]) {
         element: (tag, className, textContent) => ({ tag, className, textContent, dataset: {}, append() {}, setAttribute() {}, addEventListener() {} }),
         formatCountdown: () => 'in 1 day', formatClock: () => '20:00:00', relativeDay: () => 'tomorrow', compassWord: () => 'southwest',
         SIGHTING_CAVEAT: 'Weather and brightness are not included.', PLAN_HOURS: 48,
-        showDetail() {}, showTab() {}, openObserverDialog() {},
+        showDetail() {}, showTab() {}, openObserverDialog() {}, compass: () => ({ className: 'compass' }),
       });
       app.renderHeadline();
       const safety = headline.children.filter((node) => node.className.includes('plan-warning')).map((node) => node.textContent).join(' ');

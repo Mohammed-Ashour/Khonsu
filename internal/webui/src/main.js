@@ -633,9 +633,9 @@ function passRow(pass, forecast) {
   button.append(
     time,
     element('span', 'pass-detail', `${compassPoint(pass.start_azimuth_deg)} to ${compassPoint(pass.end_azimuth_deg)} · ${formatDuration(end - start).replace(/ \d+ s$/, '')}${cloudText}`),
-    element('span', 'pass-elevation', `up to ${Math.round(pass.maximum_elevation_deg)}°`),
+    element('span', 'pass-elevation', `up to ${Math.round(pass.maximum_elevation_deg)}°${pass.visible ? '' : ` · ${pass.reason.charAt(0).toLowerCase()}${pass.reason.slice(1)}`}`),
   );
-  button.append(element('span', pass.visible ? 'badge' : 'chip pass-reason', pass.visible ? 'Visible' : pass.reason));
+  if (pass.visible) button.append(element('span', 'pass-flag', 'Visible'));
   button.addEventListener('click', () => choosePass(pass));
   return [button, ...(isActive ? [renderActivePass()] : [])];
 }
@@ -996,18 +996,19 @@ function renderHeadline() {
     finish();
     return;
   }
-  const title = element('p', 'headline-title');
-  const dot = element('span', 'dot');
-  dot.style?.setProperty('--color', entry.color);
-  title.append(dot, entry.name);
+  // The satellite's name sits under the answer, never as a label above it.
+  const named = (text) => {
+    const line = element('p', 'headline-sub', text);
+    return line;
+  };
   if (entry.loading && !entry.track) {
     headline.className = 'headline is-quiet';
-    headline.append(title, element('p', 'headline-main', 'Fetching its orbit…'), element('p', 'headline-sub', 'The first request can take a few seconds. After that it is saved.'));
+    headline.append(element('p', 'headline-main', `Fetching ${entry.name}’s orbit…`), named('The first request can take a few seconds. After that it is saved.'));
     finish();
     return;
   }
   if (!state.observer) {
-    headline.append(title, element('p', 'headline-main', 'When can you see it?'), element('p', 'headline-sub', 'Set your location to see when it passes over you and where to look.'));
+    headline.append(element('p', 'headline-main', `When can you see ${entry.name}?`), named('Set your location to see when it passes over you and where to look.'));
     const button = element('button', 'btn btn-primary', 'Set your location');
     button.type = 'button';
     button.dataset.focus = 'headline-location';
@@ -1018,7 +1019,7 @@ function renderHeadline() {
   }
   if (!state.plan) {
     headline.className = 'headline is-quiet';
-    headline.append(title, element('p', 'headline-main', 'Working out its passes…'));
+    headline.append(element('p', 'headline-main', `Working out ${entry.name}’s passes…`));
     finish();
     return;
   }
@@ -1037,14 +1038,34 @@ function renderHeadline() {
   if (visible) {
     const words = visibleWords(visible);
     answer = `${entry.name}: ${words.main}, ${words.look}.`;
-    headline.append(open, title, element('p', 'headline-main', words.main), element('p', 'headline-sub', `${words.when} · ${words.look}`), safety, more);
+    headline.append(open, element('p', 'headline-main', words.main), named(`${entry.name} · ${words.when} · ${words.look}`), compass(visible.start.azimuth_deg), safety, more);
     finish();
     return;
   }
   headline.className = 'headline is-quiet';
   answer = `${entry.name}: ${state.plan.tonight.dark_start ? `not visible in the next ${PLAN_HOURS} hours` : 'no dark sky soon'}.`;
-  headline.append(open, title, element('p', 'headline-main', state.plan.tonight.dark_start ? `Not visible in the next ${PLAN_HOURS} hours` : 'No dark sky soon'), safety, more);
+  headline.append(open, element('p', 'headline-main', state.plan.tonight.dark_start ? `Not visible in the next ${PLAN_HOURS} hours` : 'No dark sky soon'), named(`${entry.name} is never sunlit in a dark sky above 10° in that time.`), safety, more);
   finish();
+}
+
+// Where to look, drawn as a small compass: north up, the needle along the pass's first direction.
+function compass(azimuth) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const make = (name, attributes, parent) => {
+    const node = document.createElementNS(ns, name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    parent?.append(node);
+    return node;
+  };
+  const svg = make('svg', { viewBox: '0 0 56 56', class: 'compass', 'aria-hidden': 'true', focusable: 'false' });
+  make('circle', { cx: 28, cy: 30, r: 20, class: 'compass-ring' }, svg);
+  for (const angle of [0, 90, 180, 270]) {
+    const rad = angle * Math.PI / 180;
+    make('line', { x1: 28 + 17 * Math.sin(rad), y1: 30 - 17 * Math.cos(rad), x2: 28 + 20 * Math.sin(rad), y2: 30 - 20 * Math.cos(rad), class: 'compass-tick' }, svg);
+  }
+  make('text', { x: 28, y: 7, class: 'compass-n' }, svg).textContent = 'N';
+  make('path', { d: 'M28 13 L32 30 L28 27 L24 30 Z', class: 'compass-needle', transform: `rotate(${Math.round(azimuth)} 28 30)` }, svg);
+  return svg;
 }
 
 // Your satellites' next viewing windows, for the home list. The selected satellite's full
@@ -1275,7 +1296,10 @@ function saveObserver(observer) {
   renderInspector();
   refreshPlan(true);
   // Turn the globe to the new location, unless a lesson has placed the camera.
-  if (observer && !lessonPlayer?.holdsCamera()) faceGlobe(observer.lat, observer.lon);
+  if (observer && globe && !lessonPlayer?.holdsCamera()) {
+    globe.turnTo(observer.lat, observer.lon);
+    setFollow(false);
+  }
 }
 
 function openObserverDialog() {
