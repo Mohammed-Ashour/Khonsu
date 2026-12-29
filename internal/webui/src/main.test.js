@@ -295,7 +295,7 @@ test('lesson framing honors the destination even for a selected track or a previ
   const homes = [];
   const app = actualFunctions(['addSatellite', 'showSatellite', 'select'], {
     state, canonicalId: String, globe: { select() {}, home: (id) => homes.push(id) },
-    syncUrl() {}, renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+    syncUrl() {}, renderObserverLabel() {}, renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
     refreshPlan() {}, refreshReport() {}, applySelection() {},
     lessonPlayer: null,
   });

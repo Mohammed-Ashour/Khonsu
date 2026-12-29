@@ -15,6 +15,7 @@ import { createLessonPlayer, lessonFromUrl, withLesson } from './lesson.js';
 import { createLearnHub } from './learn.js';
 import { createSkyBar } from './skybar.js';
 import { icon, setIcon } from './ui.js';
+import { auroraChance } from './aurora.js';
 
 const LIST_LIMIT = 200;
 const PASS_REFRESH_MS = 10 * 60000;
@@ -53,6 +54,8 @@ const state = {
   activePass: null,
   // The cloud check for the current observer: { observer, loading } while it runs, then { observer, feed } or { observer, error }.
   clouds: null,
+  // NOAA's latest Kp, for the aurora line; null until it arrives.
+  kp: null,
 };
 
 let globe = null;
@@ -264,6 +267,7 @@ function select(id) {
   renderCatalog();
   renderInspector();
   renderStatus();
+  renderObserverLabel();
   refreshPlan();
   refreshReport();
   if (changed) applySelection();
@@ -1174,6 +1178,14 @@ function renderStatus() {
   if (node.textContent !== text) node.textContent = text;
 }
 
+// The aurora as an answer for your location, from the same rough Kp oval as Earth mode.
+function renderAuroraLine() {
+  const node = byId('aurora-line');
+  const chance = state.observer ? auroraChance(state.observer.lat, state.observer.lon, state.kp) : null;
+  node.hidden = !chance;
+  node.textContent = chance ? `Aurora: ${chance} from here (a rough estimate, not a forecast)` : '';
+}
+
 function renderObserverLabel() {
   const button = byId('observer-open');
   const place = state.observer ? `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}` : '';
@@ -1182,6 +1194,8 @@ function renderObserverLabel() {
   byId('observer-label').textContent = place || 'Set your location';
   byId('home-location-label').textContent = state.observer ? `From ${place}` : 'Set your location to see passes';
   byId('home-location').classList.toggle('is-unset', !state.observer);
+  // With a satellite selected, the hero already asks for the location.
+  byId('home-location').hidden = !state.observer && Boolean(state.selected);
 }
 
 // Timeline
@@ -1339,6 +1353,7 @@ function saveObserver(observer) {
   state.clouds = null;
   homePlans.clear();
   renderObserverLabel();
+  renderAuroraLine();
   reloadAllTracks();
   renderInspector();
   refreshPlan(true);
@@ -1468,6 +1483,9 @@ function renderReadingColumn() {
   byId('mode-sky').setAttribute('aria-current', String(readingColumn === 'catalog'));
   byId('layers-open').setAttribute('aria-current', String(readingColumn === 'earth'));
   byId('learn-open').setAttribute('aria-current', String(readingColumn === 'learn'));
+  // Learn reads better wider, so the column widens while it is open.
+  const app = document.querySelector('.app');
+  if (app?.dataset) app.dataset.column = readingColumn;
 }
 
 function setLearnOpen(open) {
@@ -2011,7 +2029,11 @@ async function start() {
     catalog,
     chips: byId('sky-chips'),
     popover: byId('sky-popover'),
-    onKp: (kp) => layers.setKp(kp),
+    onKp: (kp) => {
+      layers.setKp(kp);
+      state.kp = kp;
+      renderAuroraLine();
+    },
   });
   skyBar.start();
   wireTabs();

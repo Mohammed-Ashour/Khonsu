@@ -36,3 +36,22 @@ export function auroraRings(kp) {
   const radius = 90 - auroraBoundary(kp);
   return [smallCircle(GEOMAGNETIC_NORTH, radius), smallCircle(SOUTH_POLE, radius)];
 }
+
+// Geomagnetic latitude of a place, from the same dipole the oval uses.
+export function geomagneticLatitude(lat, lon) {
+  const toRad = Math.PI / 180;
+  const pole = GEOMAGNETIC_NORTH;
+  const sine = Math.sin(lat * toRad) * Math.sin(pole.lat * toRad) + Math.cos(lat * toRad) * Math.cos(pole.lat * toRad) * Math.cos((lon - pole.lon) * toRad);
+  return Math.asin(Math.max(-1, Math.min(1, sine))) / toRad;
+}
+
+// A plain answer to "could I see the aurora from here?", from the rough Kp oval only:
+// inside the oval it can be overhead; within about 5° outside, an aurora that bright can show
+// low on the poleward horizon. It is an estimate, not a forecast, and ignores cloud and moonlight.
+export function auroraChance(lat, lon, kp) {
+  if (!Number.isFinite(kp)) return null;
+  const distance = Math.abs(geomagneticLatitude(lat, lon)) - auroraBoundary(kp);
+  if (distance >= 0) return 'possible overhead';
+  if (distance >= -5) return 'possible low on the horizon';
+  return 'unlikely';
+}

@@ -395,11 +395,14 @@ export function createLayers({ element, panel, credit, catalog, storage, globe, 
         commit();
       }));
     }
-    presets.append(card('Aurora', "A rough oval from NOAA's Kp index, not a forecast.", 'is-aurora', () => state.aurora, () => {
+    const auroraCard = card('Aurora', "A rough oval from NOAA's Kp index, not a forecast.", 'is-aurora', () => state.aurora, () => {
       state.aurora = !state.aurora;
       if (!state.aurora) state.tried = null;
       commit();
-    }));
+    });
+    // The aurora goes on top of any picture, so it is a toggle rather than one of the choices.
+    auroraCard.className = 'preset is-toggle';
+    presets.append(auroraCard);
     const viewCards = element('ul', 'presets', null);
     viewCards.setAttribute('aria-label', "One instrument's view");
     for (const layer of views()) {
