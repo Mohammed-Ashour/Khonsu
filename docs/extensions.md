@@ -6,7 +6,7 @@ Start with `khonsu plugin init summary` for Go or `khonsu plugin init summary --
 
 ## Machine output
 
-`predict`, `report`, `passes` and `tonight` accept `--format json --schema-version 1.0`. Each successful invocation writes one complete JSON document to stdout. Failure leaves stdout empty, writes a JSON error to stderr, and exits nonzero. Human diagnostics and logs also use stderr. Help remains readable text.
+`predict`, `report`, `passes` and `tonight` accept `--format json --schema-version 1.0`. `passes` and `tonight` also accept `--format ics` for [calendar files](#calendar-files). Each successful invocation writes one complete JSON document to stdout. Failure leaves stdout empty, writes a JSON error to stderr, and exits nonzero. Human diagnostics and logs also use stderr. Help remains readable text.
 
 ```bash
 khonsu predict --file examples/tui-demo/iss.tle \
@@ -55,9 +55,25 @@ Normal child exit codes are preserved. Missing extensions return 127, lookup/lau
 
 Extensions run with the user's permissions and inherit the environment. Only install executables you trust. The host does not download, install, update or execute metadata probes for extensions. Extensions cannot register running TUI panels, replace data providers or inject in-process code.
 
+## Calendar files
+
+`passes` and `tonight` write an RFC 5545 iCalendar file with `--format ics`, and the HTTP routes do the same with `format=ics`. No extension is needed:
+
+```bash
+khonsu tonight --format ics > iss-tonight.ics
+khonsu passes 25544 --lat 51.48 --lon 0 --duration 72h --format ics > iss-passes.ics
+```
+
+- Each pass or viewing window is one event with UTC `DTSTART`/`DTEND`, CRLF line endings, lines folded at 75 octets and escaped text.
+- `tonight` events are viewing windows: the summary reads like `ISS visible · look SW`, and the description gives where it appears, how high it climbs and where it fades or ends, with elevations and minutes from the start. `passes` events are geometric passes, labelled as such (`ISS pass · look W, up to 53°`), with a note that they are not viewing windows.
+- Every description ends with "Brightness, weather and obstructions may prevent a sighting." Each event has a display reminder 10 minutes before it starts.
+- UIDs look like `25544-20261024T0530Z-visible@khonsu`: the catalog ID, the time of the highest point rounded to 30 minutes, and the kind. Exporting again after the elements update shifts times by seconds, and the rounding keeps the UID, so a calendar app updates the event instead of adding a copy. Passes of one satellite over one place are always more than 30 minutes apart.
+- Calendars never include the observer's coordinates, because calendar files are often synced or shared. The text output of `tonight` still prints them.
+- Warnings go to stderr as in text mode. An empty result is a valid calendar with no events. Failures write nothing to stdout and exit nonzero.
+
 ## Calendar example
 
-[The Python example](../examples/calendar/README.md) converts a pass-plan document to an iCalendar file using only the standard library at runtime. Install its console script in a virtual environment and add the environment's executable directory to PATH:
+`--format ics` now covers this natively. The example remains as a working extension to copy from. [The Python example](../examples/calendar/README.md) converts a pass-plan document to an iCalendar file using only the standard library at runtime. Install its console script in a virtual environment and add the environment's executable directory to PATH:
 
 ```bash
 python3 -m venv /tmp/khonsu-calendar

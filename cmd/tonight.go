@@ -21,7 +21,7 @@ func init() { RootCmd.Commands = append(RootCmd.Commands, newTonightCommand()) }
 
 func newTonightCommand() *cli.Command {
 	defaults := orbit.DefaultVisibility()
-	flags := append(sourceFlags(), machineFlags()...)
+	flags := append(sourceFlags(), machineFlags("ics")...)
 	flags = append(flags,
 		&cli.StringFlag{Name: "time", Usage: "Search from this RFC3339 time (default: now)"},
 		&cli.FloatFlag{Name: "lat", Usage: "Observer latitude in degrees (default: TUI settings)"},
@@ -67,7 +67,7 @@ func tonightObserver(c *cli.Command) (orbit.Observer, error) {
 }
 
 func planTonight(ctx context.Context, c *cli.Command) error {
-	if err := checkFormat(c, false); err != nil {
+	if err := checkFormat(c, "ics"); err != nil {
 		return commandError(c, err)
 	}
 	from, err := evaluationTime(c, false)
@@ -97,8 +97,12 @@ func planTonight(ctx context.Context, c *cli.Command) error {
 	}
 	darkWindow, passes := plan.Window, plan.Passes
 	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."})
-	if c.String("format") == "json" {
+	switch c.String("format") {
+	case "json":
 		return emitResult(c, "tonight", output.TonightV1(record.Name, record.CatalogID, obs, darkWindow, criteria, passes), provenance, warnings)
+	case "ics":
+		printWarnings(c, warnings)
+		return writeCalendar(c, output.TonightCalendar(record.Name, record.CatalogID, passes, time.Now()))
 	}
 	printWarnings(c, warnings)
 	location := time.Local

@@ -18,7 +18,7 @@ func newPredictCommand() *cli.Command {
 	return &cli.Command{Name: "predict", Usage: "Predict a satellite position", ArgsUsage: "[NORAD-ID]", Flags: flags, Action: predictSatellitePosition}
 }
 func predictSatellitePosition(ctx context.Context, c *cli.Command) error {
-	if err := checkFormat(c, false); err != nil {
+	if err := checkFormat(c); err != nil {
 		return commandError(c, err)
 	}
 	instant, err := evaluationTime(c, true)

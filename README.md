@@ -182,11 +182,11 @@ Every command can print versioned JSON, so Khonsu fits into scripts, notebooks a
 
 ```bash
 khonsu report 40697 --format json | jq -r '.data.orbit.explanation.statements[].text'
-khonsu passes --lat 51.48 --lon 0 25544 --format json | khonsu calendar > iss.ics   # passes in your calendar
-khonsu viz 25544                                                                  # a 3D orbit page you can share
+khonsu tonight --lat 51.48 --lon 0 --format ics > iss.ics   # viewing windows in your calendar, with a reminder
+khonsu viz 25544                                            # a 3D orbit page you can share
 ```
 
-The calendar is an [extension](docs/extensions.md), a small program any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
+`passes` and `tonight` write [calendar files](docs/extensions.md#calendar-files) directly, and `/api/v1/tonight?format=ics` does the same over HTTP. Commands Khonsu lacks can come from [extensions](docs/extensions.md), small programs any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
 
 ## Your data stays yours
 

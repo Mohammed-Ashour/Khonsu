@@ -1,0 +1,64 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Khonsu//Pass calendar 1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+NAME:Khonsu: ISS passes
+X-WR-CALNAME:Khonsu: ISS passes
+BEGIN:VEVENT
+UID:25544-20261024T0500Z-pass@khonsu
+DTSTAMP:20261024T050111Z
+DTSTART:20261024T050111Z
+DTEND:20261024T050600Z
+SUMMARY:ISS pass · look E\, up to 20°
+DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nAlready above the horizon when the w
+ indow starts\, in the E\nHighest: E\, 20° up\nSets: SSE\, 4m 49s after th
+ e window starts\nThis is a pass above the horizon\, not a viewing window: 
+ the satellite may be in Earth's shadow or the sky too bright. khonsu tonig
+ ht lists viewing windows. Brightness\, weather and obstructions may preven
+ t a sighting.
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+DESCRIPTION:ISS pass · look E\, up to 20°
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:25544-20261024T0700Z-pass@khonsu
+DTSTAMP:20261024T050111Z
+DTSTART:20261024T065604Z
+DTEND:20261024T070658Z
+SUMMARY:ISS pass · look WNW\, up to 53°
+DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nRises: WNW\nHighest: SSW\, 53° up\,
+  5m 27s after it rises\nSets: ESE\, 10m 54s after it rises\nThis is a pass
+  above the horizon\, not a viewing window: the satellite may be in Earth's
+  shadow or the sky too bright. khonsu tonight lists viewing windows. Brigh
+ tness\, weather and obstructions may prevent a sighting.
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+DESCRIPTION:ISS pass · look WNW\, up to 53°
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:25544-20261025T0500Z-pass@khonsu
+DTSTAMP:20261024T050111Z
+DTSTART:20261025T045900Z
+DTEND:20261025T050111Z
+SUMMARY:ISS pass · look W\, up to 8°
+DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nRises: W\nHighest: WNW\, 8° up\, 2m
+  11s after it rises\nStill above the horizon when the window ends\, in the
+  WNW\nThis is a pass above the horizon\, not a viewing window: the satelli
+ te may be in Earth's shadow or the sky too bright. khonsu tonight lists vi
+ ewing windows. Brightness\, weather and obstructions may prevent a sightin
+ g.
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+DESCRIPTION:ISS pass · look W\, up to 8°
+END:VALARM
+END:VEVENT
+END:VCALENDAR

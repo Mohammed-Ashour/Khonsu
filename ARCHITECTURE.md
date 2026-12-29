@@ -70,7 +70,8 @@ internal/sources holds one package per provider (swpc, wikidata, gcat and so on)
 | internal/orbit | UTC propagation, TEME vectors, geographic coordinates, vector speed, derived orbit estimates, observers, pass planning, and Sun and visibility estimates | Internal SGP4 engine and dependency coordinate conversions; no HTTP, filesystem, output encoding or terminal state |
 | internal/knowledge | Embedded sourced descriptions, instruments, lessons and event stories; validates references and scene/chart structure | Standard library; no provider requests or browser state |
 | internal/sources | Source registry, provider clients, dated imagery and observational records | Shared feed cache/request limits; GIBS owns provider palettes and exact picture dates |
-| internal/output | Legacy report encoding and explicit JSON v1 transport records | Orbit types, element records and curated knowledge; no fetching or process execution |
+| internal/output | Legacy report encoding, explicit JSON v1 transport records and pass calendars | Orbit types, element records, curated knowledge and internal/ical; no fetching or process execution |
+| internal/ical | RFC 5545 encoding: CRLF, 75-octet folding, TEXT escaping, UTC times and display alarms | Standard library only; knows nothing about satellites |
 | internal/extensions | PATH discovery, direct executable launch, streams, status, cancellation and embedded starter generation | Standard process/filesystem APIs; Windows cleanup uses the existing x/sys dependency |
 | pkg/tui | Screen/input state, settings, selected records with provenance, cancellable requests, tracking sessions and pass results | Core packages; old exported domain/report helpers remain wrappers |
 | pkg/server | HTTP request validation, response adapters and static serving | Shared catalog, orbit, output, knowledge and provider packages; depends on an element source interface, not a concrete store |
@@ -112,7 +113,7 @@ The viz command accepts a live catalog ID or a validated local TLE or GP JSON fi
 
 The legacy public/ browser prototype (served only with `khonsu server --static-dir public`) owns one active selection request. New selections abort previous requests and reject their late responses. HTTP failures show a status message and preserve the last complete scene. Group changes clear old satellite choices, and empty choices remain disabled after failure.
 
-Unknown valid top-level commands resolve to khonsu-command on PATH. Built-in names and aliases always win; invalid native flags do not trigger dispatch. Extensions inherit arguments, streams, environment and working directory. Discovery lists paths without executing code. plugin init creates standalone projects from internal/extensions/templates with a sample command, tests and installation instructions. docs/writing-extensions.md explains extension development. The Python calendar example consumes pass-plan JSON and emits an iCalendar file as an independent process.
+Unknown valid top-level commands resolve to khonsu-command on PATH. Built-in names and aliases always win; invalid native flags do not trigger dispatch. Extensions inherit arguments, streams, environment and working directory. Discovery lists paths without executing code. plugin init creates standalone projects from internal/extensions/templates with a sample command, tests and installation instructions. docs/writing-extensions.md explains extension development. The Python calendar example consumes pass-plan JSON and emits an iCalendar file as an independent process. The host now also writes calendars natively: internal/output maps passes and viewing windows to events, and internal/ical encodes them for `--format ics` and `format=ics`.
 
 ## Module Ownership Boundaries
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Mohammed-Ashour/khonsu/internal/catalog"
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
+	"github.com/Mohammed-Ashour/khonsu/internal/ical"
 	"github.com/Mohammed-Ashour/khonsu/internal/orbit"
 	"github.com/Mohammed-Ashour/khonsu/internal/output"
 	"github.com/Mohammed-Ashour/khonsu/internal/sources"
@@ -84,6 +86,31 @@ func writeResult(w http.ResponseWriter, kind string, data any, provenance output
 	}
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintln(w, string(body))
+}
+
+// queryFormat reads format, which selects JSON (the default) or an iCalendar file.
+func queryFormat(r *http.Request) (string, error) {
+	switch format := r.URL.Query().Get("format"); format {
+	case "", "json":
+		return "json", nil
+	case "ics":
+		return format, nil
+	default:
+		return "", badRequest("format must be json or ics")
+	}
+}
+
+// writeCalendar sends a calendar as a download. Failures before this point
+// remain JSON errors, so clients can always read why a calendar is missing.
+func writeCalendar(w http.ResponseWriter, calendar ical.Calendar, filename string) {
+	body, err := calendar.Bytes()
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", ical.MediaType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	_, _ = w.Write(body)
 }
 
 // element is the validated satellite a versioned request names.
@@ -253,6 +280,11 @@ func (a api) reportV1(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
+	format, err := queryFormat(r)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
 	start, err := queryTime(r, "start")
 	if err != nil {
 		writeFailure(w, err)
@@ -295,10 +327,19 @@ func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
 	}
 	warnings := append(loaded.warnings, output.DistantEpochWarning(loaded.provenance.ElementEpoch, start)...)
 	warnings = append(warnings, output.Warning{Code: "sampled_passes", Message: "Pass events are estimates, and a pass shorter than the sampling step can be missed."})
+	if format == "ics" {
+		writeCalendar(w, output.PassesCalendar(loaded.record.Name, loaded.record.CatalogID, passes, time.Now()), output.ICSFilename(loaded.record.CatalogID, "passes", start))
+		return
+	}
 	writeResult(w, "passes", output.PassPlanV1(loaded.record.CatalogID, obs, start, duration, step, passes), loaded.provenance, warnings)
 }
 
 func (a api) tonightV1(w http.ResponseWriter, r *http.Request) {
+	format, err := queryFormat(r)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
 	from, err := queryTime(r, "time")
 	if err != nil {
 		writeFailure(w, err)
@@ -343,6 +384,10 @@ func (a api) tonightV1(w http.ResponseWriter, r *http.Request) {
 	}
 	warnings := append(loaded.warnings, output.DistantEpochWarning(loaded.provenance.ElementEpoch, from)...)
 	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."})
+	if format == "ics" {
+		writeCalendar(w, output.TonightCalendar(loaded.record.Name, loaded.record.CatalogID, plan.Passes, time.Now()), output.ICSFilename(loaded.record.CatalogID, "tonight", from))
+		return
+	}
 	writeResult(w, "tonight", output.TonightV1(loaded.record.Name, loaded.record.CatalogID, obs, plan.Window, criteria, plan.Passes), loaded.provenance, warnings)
 }
 

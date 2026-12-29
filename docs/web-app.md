@@ -59,8 +59,8 @@ The server also exposes these JSON routes. The `/api/v1` routes other than searc
 |---|---|---|
 | `/api/v1/position` | `time` | Position |
 | `/api/v1/report` | `time` | Position, orbit estimates and the orbit explanation |
-| `/api/v1/passes` | observer (required), `start`, `duration` (default 24h, 1m to 168h), `step` (default 1m, 1s to 1h, up to 250,000 samples per request) | Passes |
-| `/api/v1/tonight` | observer (required), `time`, `min_elevation` (default 10), `max_sun_elevation` (default -6) | Viewing windows in the next dark period |
+| `/api/v1/passes` | observer (required), `start`, `duration` (default 24h, 1m to 168h), `step` (default 1m, 1s to 1h, up to 250,000 samples per request), `format` (`json` or `ics`) | Passes, or an iCalendar file with `format=ics` |
+| `/api/v1/tonight` | observer (required), `time`, `min_elevation` (default 10), `max_sun_elevation` (default -6), `format` (`json` or `ics`) | Viewing windows in the next dark period, or an iCalendar file with `format=ics` |
 | `/api/v1/track` | `start`, `duration` (default 24h, 1m to 168h), `step` (default 1m, 1s to 1h), optional observer | Sampled path, up to 20,000 samples |
 | `/api/v1/look` | observer (required), `start` and `end` (both required in practice), `samples` (default 60, 2 to 512) | Sky path |
 | `/api/v1/search` | `q` | Plain JSON: `satellites`, `groups_covered`, `groups_total`, `truncated`, `warnings` |
@@ -85,6 +85,8 @@ The server also exposes these JSON routes. The `/api/v1` routes other than searc
 | `/api/satellite-groups`, `/api/satellites?group=` | | Plain JSON lists |
 
 Images return `X-Khonsu-Fetched-At` and `X-Khonsu-Stale`; daily images also return `X-Khonsu-Picture-Date` for the exact product day. Daily fallback tries three recent days, then can show a validated saved image from the past 30 days with its original date. An older undated cache file is not treated as dated evidence.
+
+With `format=ics`, passes and tonight return `text/calendar; charset=utf-8` as a download named like `khonsu-25544-tonight-20261024.ics`. The calendar is the same as the CLI's `--format ics` (see [calendar files](extensions.md#calendar-files)). Invalid requests still return a JSON error.
 
 Feed routes return `source` (with its credit), `fetched_at`, `stale`, `warning` and `data`. Khonsu caches each response under `sources/` in the cache directory, makes one request at a time to each provider and pauses a provider after a failure, showing saved data until it recovers.
 
