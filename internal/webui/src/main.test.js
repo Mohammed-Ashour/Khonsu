@@ -329,7 +329,7 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
     state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout,
     select: (id) => { state.selected = id; },
     globe: { setTrack() {}, select() {}, home: (id) => homes.push(id) },
-    lessonPlayer: { holdsCamera: () => false }, refreshHomePlans() {},
+    lessonPlayer: { holdsCamera: () => false }, refreshHomePlans() {}, noteFreshness() {},
     renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
   });
   const loading = app.loadTrack(entry);
@@ -478,4 +478,38 @@ test('short-screen CSS hides optional details, not headline safety text', () => 
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.headline-sub:not\(\.plan-warning\)\s*\{\s*display: none;/);
   assert.doesNotMatch(css, /\.headline-sub\s*\{[^}]*display:\s*none/);
+});
+
+test('a stale track is fetched again until the fresh copy arrives, then dependants refresh', async () => {
+  const timers = [];
+  const calls = [];
+  const entry = { id: '25544', provenance: { cache_status: 'stale' }, warnings: [{ code: 'stale_elements', message: 'Showing elements saved 41 days ago while newer ones load.' }] };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544' };
+  const app = actualFunctions(['noteFreshness', 'isRefreshing'], {
+    state, homePlans: new Map([['25544', {}]]),
+    setTimeout: (callback, delay) => { timers.push([callback, delay]); return timers.length; }, clearTimeout() {},
+    loadTrack: () => calls.push('track'), refreshPlan: (force) => calls.push(['plan', force]), refreshReport: () => calls.push('report'),
+  }, source.match(/^const STALE_RETRY_MS = .*$/m)[0]);
+  app.noteFreshness(entry);
+  assert.equal(app.isRefreshing(entry), true, 'quiet while the server refreshes');
+  assert.equal(timers[0][1], 4000);
+  timers[0][0]();
+  assert.deepEqual(calls, ['track']);
+  entry.provenance = { cache_status: 'fresh' };
+  app.noteFreshness(entry);
+  assert.equal(app.isRefreshing(entry), false);
+  assert.deepEqual(calls, ['track', ['plan', true], 'report'], 'passes and the report are recomputed from the fresh elements');
+  assert.equal(app.homePlans.has('25544'), false);
+});
+
+test('a failed refresh stops asking and is no longer treated as updating', () => {
+  const timers = [];
+  const entry = { id: '1', provenance: { cache_status: 'stale' }, warnings: [{ message: 'Showing elements saved 41 days ago because the latest refresh failed.' }] };
+  const app = actualFunctions(['noteFreshness', 'isRefreshing'], {
+    state: { tracked: new Map([['1', entry]]), selected: null }, homePlans: new Map(),
+    setTimeout: (callback, delay) => timers.push(delay), clearTimeout() {},
+  }, source.match(/^const STALE_RETRY_MS = .*$/m)[0]);
+  app.noteFreshness(entry);
+  assert.deepEqual(timers, []);
+  assert.equal(app.isRefreshing(entry), false, 'so an old copy can be flagged');
 });

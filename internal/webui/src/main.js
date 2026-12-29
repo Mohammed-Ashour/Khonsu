@@ -152,6 +152,7 @@ async function loadTrack(entry) {
     entry.provenance = result.provenance;
     entry.warnings = result.warnings;
     entry.lookStale = false;
+    noteFreshness(entry);
     globe?.setTrack(entry.id, result.data, entry.color);
     globe?.select(state.selected);
     if (entry.framePending) {
@@ -177,6 +178,44 @@ async function loadTrack(entry) {
   }
 }
 
+// Saved elements are served at once while the server fetches newer ones in the background.
+// The track was computed from the saved copy, so ask again until the fresh copy is in,
+// then recompute everything else that used the old one. Before this, a stale track (and its
+// top-bar warning) stayed until the time window moved, while the Orbit tab, fetched later,
+// already said "fresh".
+const STALE_RETRY_MS = [4000, 8000, 15000, 30000, 60000];
+
+function isRefreshing(entry) {
+  return entry?.provenance?.cache_status === 'stale' && (entry.staleTries ?? 0) <= STALE_RETRY_MS.length && !entry.refreshFailed;
+}
+
+function noteFreshness(entry) {
+  clearTimeout(entry.staleTimer);
+  if (entry.provenance?.cache_status === 'stale') {
+    entry.wasStale = true;
+    // The server says so when its refresh failed; asking again would not help yet.
+    entry.refreshFailed = (entry.warnings ?? []).some((warning) => /refresh failed/i.test(warning.message ?? ''));
+    entry.staleTries = (entry.staleTries ?? 0) + 1;
+    const delay = STALE_RETRY_MS[entry.staleTries - 1];
+    if (delay && !entry.refreshFailed) {
+      entry.staleTimer = setTimeout(() => {
+        if (state.tracked.get(entry.id) === entry && !entry.loading) loadTrack(entry);
+      }, delay);
+    }
+    return;
+  }
+  entry.staleTries = 0;
+  entry.refreshFailed = false;
+  if (!entry.wasStale) return;
+  entry.wasStale = false;
+  // Passes, the report and the home line were worked out from the old elements.
+  homePlans.delete(entry.id);
+  if (entry.id === state.selected) {
+    refreshPlan(true);
+    refreshReport();
+  }
+}
+
 function addSatellite(id, name, { selectIt = true, frame = true } = {}) {
   const key = canonicalId(id);
   if (state.tracked.has(key)) {
@@ -196,6 +235,7 @@ function addSatellite(id, name, { selectIt = true, frame = true } = {}) {
 
 function removeSatellite(id) {
   clearTimeout(state.tracked.get(id)?.retryTimer);
+  clearTimeout(state.tracked.get(id)?.staleTimer);
   state.tracked.delete(id);
   globe?.removeTrack(id);
   if (state.selected === id) select(trackedIds()[0] ?? null);
@@ -516,10 +556,13 @@ function renderNow() {
   const age = entry.provenance ? elementAgeDays(entry.provenance.element_epoch, time) : 0;
   const messages = [];
   if (!state.observer) messages.push('Set your location to see where to look.');
-  if (Math.abs(age) > 3) messages.push(`These elements are ${Math.abs(age).toFixed(0)} days from the displayed time, so positions may be well off.`);
-  for (const warning of entry.warnings ?? []) messages.push(warning.message);
+  const refreshing = isRefreshing(entry);
+  if (Math.abs(age) > 3 && !refreshing) messages.push(`This orbit data is ${Math.abs(age).toFixed(0)} days from the displayed time, so positions may be well off.`);
+  const warnings = (entry.warnings ?? []).filter((warning) => !(refreshing && warning.code === 'stale_elements'));
+  for (const warning of warnings) messages.push(warning.message);
+  if (refreshing) messages.push('Updating orbit data…');
   note.textContent = messages.join(' ');
-  note.className = `note${Math.abs(age) > 3 || entry.warnings?.length ? ' is-warning' : ''}`;
+  note.className = `note${(Math.abs(age) > 3 && !refreshing) || warnings.length ? ' is-warning' : ''}`;
 }
 
 // The satellite header's status in words. It runs with the readouts, and only rewrites
@@ -912,17 +955,19 @@ function renderOrbit() {
   }
   const { data, provenance } = state.report;
   const orbit = data.orbit;
+  const sourceName = provenance.source === 'file' ? 'Local file' : provenance.source === 'celestrak' ? 'CelesTrak' : provenance.source;
+  const sourceState = { fresh: 'up to date', fetched: 'just fetched', stale: 'saved copy, updating', none: 'no provider requests' }[provenance.cache_status] ?? provenance.cache_status;
   setReadouts(readouts, [
-    ['Class (estimate)', orbit.orbit_class_estimate],
-    ['Period', `${orbit.period_minutes.toFixed(1)} min`],
-    ['Inclination', `${orbit.inclination_deg.toFixed(2)}°`],
-    ['Apogee', `${orbit.apogee_km.toFixed(0)} km`],
-    ['Perigee', `${orbit.perigee_km.toFixed(0)} km`],
-    ['Eccentricity', orbit.eccentricity.toFixed(5)],
-    ['Element epoch', dayAndClock(Date.parse(provenance.element_epoch))],
-    ['Data source', `${provenance.source} (${provenance.cache_status})`],
+    ['Orbit type (estimate)', orbit.orbit_class_estimate],
+    ['Time per orbit', `${orbit.period_minutes.toFixed(1)} min`],
+    ['Tilt (inclination)', `${orbit.inclination_deg.toFixed(2)}°`],
+    ['Highest point (apogee)', `${orbit.apogee_km.toFixed(0)} km`],
+    ['Lowest point (perigee)', `${orbit.perigee_km.toFixed(0)} km`],
+    ['Roundness (eccentricity)', orbit.eccentricity.toFixed(5)],
+    ['Orbit data from', `${dayAndClock(Date.parse(provenance.element_epoch))} (${dataAge(provenance.element_epoch, Date.now())})`],
+    ['Orbit data source', `${sourceName} · ${sourceState}`],
   ]);
-  note.textContent = 'Apogee and perigee are two-body estimates.';
+  note.textContent = 'The highest and lowest points are two-body estimates. An eccentricity of 0 is a perfect circle.';
   const download = element('a', '', 'Download JSON report');
   download.href = `/api/v1/report?norad_id=${encodeURIComponent(state.selected)}`;
   download.download = `khonsu-${state.selected}.json`;
@@ -1108,23 +1153,25 @@ async function refreshHomePlans(force = false) {
   }
 }
 
+// The top bar stays quiet. A background refresh is a calm "Updating orbit data…"; orange
+// appears only when the data is old and is not being refreshed, which is worth acting on.
 function renderStatus() {
   const node = byId('data-status');
+  const entries = [...state.tracked.values()];
   const entry = selectedEntry();
-  node.classList.remove('is-warning');
-  if (!entry?.provenance) {
-    node.textContent = '';
-    return;
+  let text = '';
+  let warning = false;
+  if (entries.some(isRefreshing)) {
+    text = 'Updating orbit data…';
+  } else if (entry?.provenance?.cache_status === 'stale') {
+    const days = Math.abs(elementAgeDays(entry.provenance.element_epoch, Date.now()));
+    if (days > 3) {
+      text = `${entry.name}'s orbit data is ${Math.round(days)} days old and could not be updated, so positions may be off.`;
+      warning = true;
+    }
   }
-  const { provenance } = entry;
-  if (provenance.cache_status === 'stale') {
-    node.textContent = entry.warnings?.[0]?.message ?? 'Showing saved elements.';
-    node.classList.add('is-warning');
-    return;
-  }
-  node.textContent = provenance.source === 'file'
-    ? 'Using elements from a local file. No provider requests are made.'
-    : `Satellite data from CelesTrak, epoch ${dayAndClock(Date.parse(provenance.element_epoch))}.`;
+  node.classList.toggle('is-warning', warning);
+  if (node.textContent !== text) node.textContent = text;
 }
 
 function renderObserverLabel() {

@@ -369,3 +369,19 @@ func TestSearchUsesTheMemoAndBacksOffFailingGroups(t *testing.T) {
 		t.Fatalf("failing group calls = %d", groups)
 	}
 }
+
+func TestFormatAgeUsesDaysForOldElements(t *testing.T) {
+	for _, tt := range []struct {
+		age  time.Duration
+		want string
+	}{
+		{45 * time.Minute, "45 minutes"},
+		{5 * time.Hour, "5 hours"},
+		{47 * time.Hour, "47 hours"},
+		{984 * time.Hour, "41 days"},
+	} {
+		if got := formatAge(tt.age); got != tt.want {
+			t.Errorf("formatAge(%v) = %q, want %q", tt.age, got, tt.want)
+		}
+	}
+}
