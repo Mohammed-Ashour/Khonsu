@@ -135,6 +135,28 @@
       ]
     },
     {
+      "allOf": [
+        {
+          "$ref": "#/$defs/success"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "watch_alert"
+            },
+            "data": {
+              "$ref": "#/$defs/watch_alert"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
+    {
       "$ref": "#/$defs/error"
     }
   ],
@@ -152,7 +174,8 @@
             "passes",
             "tonight",
             "track",
-            "look"
+            "look",
+            "watch_alert"
           ]
         },
         "data": {},
@@ -946,6 +969,78 @@
         "patterns",
         "statements",
         "nodal_precession_deg_day"
+      ]
+    },
+    "watch_alert": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "catalog_id": {
+          "type": "string",
+          "pattern": "^0*[1-9][0-9]*$"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "alert_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "lead_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "starts_in_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minimum_elevation_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90
+        },
+        "maximum_sun_elevation_deg": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 0
+        },
+        "pass": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "$ref": "#/$defs/look_point"
+            },
+            "peak": {
+              "$ref": "#/$defs/look_point"
+            },
+            "end": {
+              "$ref": "#/$defs/look_point"
+            },
+            "ends_in_shadow": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "start",
+            "peak",
+            "end",
+            "ends_in_shadow"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "catalog_id",
+        "summary",
+        "alert_at",
+        "lead_seconds",
+        "starts_in_seconds",
+        "minimum_elevation_deg",
+        "maximum_sun_elevation_deg",
+        "pass"
       ]
     }
   }

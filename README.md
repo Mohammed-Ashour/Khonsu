@@ -63,6 +63,14 @@ Sat 14 Nov  visible for 2m 25s
 
 In the web app, set your location and open **Sky**. You get a countdown to the next viewing window, a sky plot of where to look, and a *Window* badge on each pass that is sunlit in a dark sky. Brightness, weather and obstructions may still prevent a sighting. **Check clouds near me** adds the forecast cloud cover for each one. `khonsu passes` does the same for any satellite.
 
+### Get a reminder before it passes
+
+`khonsu watch` alerts you 10 minutes before each viewing window, on the terminal, on your phone through [ntfy](https://ntfy.sh/), or as JSON to a webhook for home automation. It runs until stopped, or checks once with `--once` for cron, and never sends the same pass twice. `--format ics` on `tonight` and `passes` puts the windows in your calendar instead. See [pass alerts](docs/watch.md).
+
+```bash
+khonsu watch --ntfy my-khonsu-topic
+```
+
 ### Find any satellite
 
 Pick a group from the searchable group list, then filter it by name or type a NORAD number. *Search all groups* looks through every group at once. Each group's list is kept for the session, so switching back is instant. You can follow up to eight satellites, and drag the edges of the side panels to make room for the globe.

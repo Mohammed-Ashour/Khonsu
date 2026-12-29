@@ -41,9 +41,9 @@ func newTonightCommand() *cli.Command {
 	}
 }
 
-// tonightObserver prefers flags, then settings. The all-zero default observer
+// savedObserver prefers flags, then settings. The all-zero default observer
 // counts as unset, because it would otherwise give confident answers for the wrong place.
-func tonightObserver(c *cli.Command) (orbit.Observer, error) {
+func savedObserver(c *cli.Command) (orbit.Observer, error) {
 	if c.IsSet("lat") != c.IsSet("lon") {
 		return orbit.Observer{}, fmt.Errorf("provide both --lat and --lon")
 	}
@@ -74,7 +74,7 @@ func planTonight(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return commandError(c, err)
 	}
-	obs, err := tonightObserver(c)
+	obs, err := savedObserver(c)
 	if err != nil {
 		return commandError(c, err)
 	}

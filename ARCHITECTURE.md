@@ -54,6 +54,7 @@ internal/sources holds one package per provider (swpc, wikidata, gcat and so on)
 - cmd/root.go owns the CLI; individual cmd files register native commands through init. cmd/run.go chooses native commands before external dispatch.
 - cmd/plugin.go exposes plugin list and plugin init. Initialization writes a new standalone Go or Python project from embedded templates without invoking external tools or overwriting existing directories.
 - cmd/tui.go calls pkg/tui.RunContext.
+- cmd/watch.go builds an internal/watch.Watcher from flags, saved settings and the shared catalog store, then checks once (`--once`) or runs until canceled.
 - cmd/server.go calls pkg/server.Serve with context cancellation. It serves the JSON API only, at 127.0.0.1:8080 by default, with the web app's read-only, same-site and loopback-host checks. --static-dir opts in to serving files, such as the legacy public/ prototype. The web app is `khonsu web`.
 - cmd/web.go calls pkg/server.ServeApp with the embedded internal/webui files, or with a local element file instead of the live catalog. It binds first, prints the URL, then opens a browser.
 - pkg/server.NewHandler exposes the legacy API plus the versioned position, report, passes, tonight, track, look and search endpoints without registering on the global mux.
@@ -72,6 +73,7 @@ internal/sources holds one package per provider (swpc, wikidata, gcat and so on)
 | internal/sources | Source registry, provider clients, dated imagery and observational records | Shared feed cache/request limits; GIBS owns provider palettes and exact picture dates |
 | internal/output | Legacy report encoding, explicit JSON v1 transport records and pass calendars | Orbit types, element records, curated knowledge and internal/ical; no fetching or process execution |
 | internal/ical | RFC 5545 encoding: CRLF, 75-octet folding, TEXT escaping, UTC times and display alarms | Standard library only; knows nothing about satellites |
+| internal/watch | Alert scheduling before viewing windows, stdout/ntfy/webhook sinks and the dedup state file | Orbit planner, output records and an injected element loader and clock; no flag parsing |
 | internal/extensions | PATH discovery, direct executable launch, streams, status, cancellation and embedded starter generation | Standard process/filesystem APIs; Windows cleanup uses the existing x/sys dependency |
 | pkg/tui | Screen/input state, settings, selected records with provenance, cancellable requests, tracking sessions and pass results | Core packages; old exported domain/report helpers remain wrappers |
 | pkg/server | HTTP request validation, response adapters and static serving | Shared catalog, orbit, output, knowledge and provider packages; depends on an element source interface, not a concrete store |
