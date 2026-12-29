@@ -14,6 +14,7 @@ import { createGroupPicker } from './grouppicker.js';
 import { createLessonPlayer, lessonFromUrl, withLesson } from './lesson.js';
 import { createLearnHub } from './learn.js';
 import { createSkyBar } from './skybar.js';
+import { icon, setIcon } from './ui.js';
 
 const LIST_LIMIT = 200;
 const PASS_REFRESH_MS = 10 * 60000;
@@ -353,8 +354,8 @@ function renderCatalog() {
     button.disabled = !isTracked && full;
     button.dataset.focus = `catalog:${id}`;
     button.title = isTracked ? `Stop tracking ${item.name}` : full ? `You can track up to ${MAX_TRACKED} satellites` : `Track ${item.name}`;
-    const mark = element('span', 'catalog-mark', isTracked ? '✓' : '+');
-    mark.setAttribute('aria-hidden', 'true');
+    const mark = element('span', 'catalog-mark');
+    mark.append(icon(isTracked ? 'check' : 'plus'));
     button.append(mark, element('span', 'catalog-name', item.name), element('span', 'catalog-id', item.norad_id));
     button.addEventListener('click', () => (isTracked ? removeSatellite(id) : addSatellite(id, item.name)));
     row.append(button);
@@ -404,7 +405,8 @@ function renderTracked() {
     choose.append(dot, element('span', 'tracked-name', entry.loading && !entry.track ? `${entry.name} · loading` : entry.name));
     if (entry.error) choose.append(element('span', 'tracked-error', entry.error));
     choose.addEventListener('click', () => select(entry.id));
-    const remove = element('button', 'row-action', '×');
+    const remove = element('button', 'row-action');
+    remove.append(icon('close'));
     remove.type = 'button';
     remove.setAttribute('aria-label', `Stop tracking ${entry.name}`);
     remove.dataset.focus = `remove:${entry.id}`;
@@ -920,7 +922,7 @@ function setLive(value) {
 function setPlaying(value) {
   state.playing = value;
   const button = byId('play-button');
-  button.textContent = value ? '❚❚' : '▶';
+  setIcon(button, value ? 'pause' : 'play');
   const label = value ? 'Pause timeline' : 'Play timeline';
   button.setAttribute('aria-label', label);
   button.title = label;
