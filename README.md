@@ -42,7 +42,7 @@ go install github.com/Mohammed-Ashour/khonsu@latest
 khonsu web          # opens the app in your browser
 ```
 
-No account is required. To save a location for terminal pass estimates, or to connect an optional free [Space-Track](https://www.space-track.org/auth/createAccount) account, run `khonsu setup`, and press Enter to skip any question. The web app keeps its own location in your browser. From a checkout, `make install` and `make web` do the same, and `make help` lists the rest.
+No account is required. To save a location for terminal pass estimates, or to connect an optional free [Space-Track](https://www.space-track.org/auth/createAccount) account, run `khonsu setup`, and press Enter to skip any question. The web app keeps its own location in your browser. From a checkout, `make install` and `make web` do the same, and `make help` lists the rest. To run the web app in a container, see [Docker](docs/web-app.md#docker).
 
 ## What you can do
 

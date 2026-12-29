@@ -42,7 +42,7 @@ The app has one reading column beside the globe and three modes, **Sky**, **Eart
 - The app loads nothing from other sites, and a Content Security Policy enforces this. Its typeface and icons are bundled. *Current position on a map* is a link you choose to follow.
 - *Data sources & privacy*, in the menu, lists each source and credits it. Space weather and launch times are requested when the app opens, and send nothing about you or your satellites. Opening *Who runs it* or *Radio* sends the selected satellite's NORAD ID to Wikidata and SatNOGS, and to Space-Track if you've connected an account. GCAT is downloaded as one whole table and searched on your computer, so it never learns which satellite you chose. Opening *Scene locations* sends the satellite's platform name, such as `sentinel-2a`, to Earth Search, and only for Sentinel-2 and Landsat satellites. Cloud cover is the only feature that sends your location. It runs only when you ask, and sends coordinates rounded to about 10 km to Open-Meteo. Serving a local file with `--file` turns all of these requests off.
 - The server only accepts GET and HEAD, refuses API calls from other websites, and on loopback answers only to loopback host names, which blocks DNS rebinding.
-- The server listens on loopback by default and has no authentication. Binding it elsewhere prints a warning: anyone who can reach it can use it and trigger provider requests. Use a reverse proxy with rate limits if you need that.
+- The server listens on loopback by default and has no authentication. Binding it elsewhere prints a warning: anyone who can reach it can use it and trigger provider requests. Use a reverse proxy with authentication and rate limits if you need that. [Docker](#docker) covers the container image.
 
 ## Limits
 
@@ -91,6 +91,19 @@ Images return `X-Khonsu-Fetched-At` and `X-Khonsu-Stale`; daily images also retu
 With `format=ics`, passes and tonight return `text/calendar; charset=utf-8` as a download named like `khonsu-25544-tonight-20261024.ics`. The calendar is the same as the CLI's `--format ics` (see [calendar files](extensions.md#calendar-files)). Invalid requests still return a JSON error.
 
 Feed routes return `source` (with its credit), `fetched_at`, `stale`, `warning` and `data`. Khonsu caches each response under `sources/` in the cache directory, makes one request at a time to each provider and pauses a provider after a failure, showing saved data until it recovers.
+
+## Docker
+
+The repository's `Dockerfile` builds a static binary into a distroless image (about 20 MB) that runs as a non-root user and starts `khonsu web --no-open --addr 0.0.0.0:8080`. No image is published yet, so build it from a checkout:
+
+```bash
+docker build -t khonsu --build-arg VERSION=$(git describe --tags) .
+docker run --rm -p 127.0.0.1:8080:8080 -v khonsu-cache:/cache khonsu
+```
+
+Keep `/cache` on a volume: it holds the element and provider caches, so a restart doesn't download everything again. Pass `-e KHONSU_SPACE_TRACK_USER=… -e KHONSU_SPACE_TRACK_PASSWORD=…` for a Space-Track account.
+
+Inside the container the server has to bind `0.0.0.0`, so it prints the usual warning that it may be reachable from other machines, and it skips the loopback host check. `/api/v1/settings` returns no saved location for the same reason. Publishing the port on `127.0.0.1`, as above, keeps it on your machine. To reach it from elsewhere, put it behind a reverse proxy that adds authentication and rate limits: the server has neither, and every visitor can trigger provider requests.
 
 ## Space-Track account
 
