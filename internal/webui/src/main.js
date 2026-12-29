@@ -3,7 +3,7 @@ import { createGlobe } from './globe.js';
 import { createLayers } from './layers.js';
 import {
   annotatePasses, compassWord, darkWindowsOf, groupByNight, passReason, relativeDay, planWarnings, buildUrlState, canonicalId, clamp, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCoordinate, formatCountdown, formatDay, formatDuration,
-  dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, shortCoordinate, sunlitAt, validId, windowFrom, zoneLabel,
+  dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, validId, windowFrom, zoneLabel,
 } from './logic.js';
 import { sampleAt } from '../../../pkg/templates/viewer-state.js';
 import { renderSky, skySummary } from './sky.js';
@@ -17,6 +17,7 @@ import { createSkyBar } from './skybar.js';
 import { icon, setIcon } from './ui.js';
 import { auroraChance } from './aurora.js';
 import { downloadIcs, eventFromWindow } from './ics.js';
+import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
 import { createReminders, LEAD_MS, reminderId, reminderText } from './reminders.js';
 import { createPlaceIndex, placeLabel, searchPlaces } from './places.js';
 import { applyTheme, NIGHT_OFFER_KEY, readTheme, saveTheme, shouldOfferNight } from './theme.js';
@@ -41,6 +42,8 @@ const state = {
   tracked: new Map(),
   selected: null,
   observer: readStoredObserver(storage),
+  // { name } while the observer is the default from khonsu setup, not saved in this browser.
+  sharedObserver: null,
   utc: storage.getItem('khonsu.utc') === '1',
   window: windowFrom(Date.now()),
   time: Date.now(),
@@ -688,7 +691,7 @@ function passRow(pass, forecast) {
   button.append(
     time,
     element('span', 'pass-detail', `${compassPoint(pass.start_azimuth_deg)} to ${compassPoint(pass.end_azimuth_deg)} · ${formatDuration(end - start).replace(/ \d+ s$/, '')}${cloudText}`),
-    element('span', 'pass-elevation', `up to ${Math.round(pass.maximum_elevation_deg)}°${pass.visible ? '' : ` · ${pass.reason.charAt(0).toLowerCase()}${pass.reason.slice(1)}`}`),
+    passElevation(pass),
   );
   if (pass.visible) {
     const flag = element('span', 'pass-flag', 'Visible');
@@ -700,6 +703,37 @@ function passRow(pass, forecast) {
   }
   button.addEventListener('click', () => choosePass(pass));
   return [button, ...(isActive ? [renderActivePass()] : [])];
+}
+
+// "up to 47° · very bright" for a viewing window with a brightness estimate, or the reason
+// a pass can't be seen. The word is marked as an estimate for screen readers.
+function passElevation(pass) {
+  const line = element('span', 'pass-elevation', `up to ${Math.round(pass.maximum_elevation_deg)}°${pass.visible ? '' : ` · ${pass.reason.charAt(0).toLowerCase()}${pass.reason.slice(1)}`}`);
+  const word = pass.visible ? brightnessWord(pass.visible.brightness) : '';
+  if (word) {
+    line.append(' · ');
+    line.append(element('span', 'sr-only', 'estimated brightness: '));
+    line.append(element('span', 'pass-bright', word.toLowerCase()));
+  }
+  return line;
+}
+
+// The pass detail: the word, the magnitude and "estimate", with what that means behind a
+// disclosure. Shown for every viewing window, including "Brightness unknown".
+function brightnessBlock(brightness) {
+  const box = element('div', 'sky-brightness');
+  const line = element('p', 'sky-bright');
+  const word = brightnessWord(brightness);
+  if (word) {
+    line.append(element('strong', 'sky-bright-word', word));
+    line.append(element('span', '', brightnessDetail(brightness).slice(word.length)));
+  } else {
+    line.append(element('strong', 'sky-bright-word is-unknown', brightnessDetail(brightness)));
+  }
+  const more = element('details', 'disclosure sky-bright-more');
+  more.append(element('summary', '', word ? 'About this estimate' : 'Why unknown?'), element('p', 'note', brightnessExplanation(brightness)));
+  box.append(line, more);
+  return box;
 }
 
 function renderPassesContent(container) {
@@ -760,8 +794,8 @@ function renderPassesContent(container) {
     container.append(section);
   }
   container.append(element('p', 'note pass-footnote', forecast
-    ? 'Visible means the satellite is sunlit, your sky is dark and it is at least 10° high. Brightness is not considered, so a faint satellite may not be seen.'
-    : 'Visible means the satellite is sunlit, your sky is dark and it is at least 10° high. Weather and brightness are not considered, so a faint satellite may not be seen.'));
+    ? 'Visible means the satellite is sunlit, your sky is dark and it is at least 10° high. Brightness is a rough estimate, given only for a few well-known satellites, so a faint satellite may not be seen.'
+    : 'Visible means the satellite is sunlit, your sky is dark and it is at least 10° high. Weather is not considered, and brightness is a rough estimate given only for a few well-known satellites, so a faint satellite may not be seen.'));
   if (liveDataOn) container.append(cloudCheck());
 }
 
@@ -823,7 +857,9 @@ function renderActivePass() {
     document.querySelector('.viewport').scrollIntoView({ block: 'nearest' });
   });
   actions.append(jump);
-  box.append(plot, words, legend, actions);
+  box.append(plot, words, legend);
+  if (pass.visible) box.append(brightnessBlock(pass.visible.brightness));
+  box.append(actions);
   const entry = selectedEntry();
   if (pass.visible && entry) box.append(...windowActions(entry, pass.visible, 'pass'));
   return box;
@@ -1105,7 +1141,11 @@ function renderHeadline() {
   if (visible) {
     const words = visibleWords(visible);
     answer = `${entry.name}: ${words.main}, ${words.look}.`;
-    headline.append(open, element('p', 'headline-main', words.main), named(`${entry.name} · ${words.when} · ${words.look}`), compass(visible.start.azimuth_deg), ...windowActions(entry, visible, 'hero'), safety, more);
+    const bright = brightnessWord(visible.brightness);
+    const word = bright ? element('p', 'headline-bright') : null;
+    // One word, marked as an estimate; the magnitude is in the pass detail.
+    word?.append(element('span', 'sr-only', 'Estimated brightness: '), element('span', 'headline-bright-word', bright), element('span', 'headline-bright-note', ' · estimate'));
+    headline.append(open, element('p', 'headline-main', words.main), named(`${entry.name} · ${words.when} · ${words.look}`), ...(word ? [word] : []), compass(visible.start.azimuth_deg), ...windowActions(entry, visible, 'hero'), safety, more);
     finish();
     return;
   }
@@ -1321,11 +1361,15 @@ function savedPlaceName(observer) {
 
 function renderObserverLabel() {
   const button = byId('observer-open');
-  const place = state.observer ? savedPlaceName(state.observer) || `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}` : '';
+  // A default from khonsu setup carries its own name, and says where it came from.
+  const shared = state.observer ? state.sharedObserver : null;
+  const name = shared ? shared.name : savedPlaceName(state.observer);
+  const place = state.observer ? name || `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}` : '';
+  const origin = shared ? ' (from khonsu setup)' : '';
   button.classList.toggle('is-set', Boolean(state.observer));
-  button.setAttribute('aria-label', state.observer ? `Your location: ${place}. Change it` : 'Set your location');
+  button.setAttribute('aria-label', state.observer ? `Your location: ${place}${origin}. Change it` : 'Set your location');
   byId('observer-label').textContent = place || 'Set your location';
-  byId('home-location-label').textContent = state.observer ? `From ${place}` : 'Set your location to see passes';
+  byId('home-location-label').textContent = state.observer ? `From ${place}${origin}` : 'Set your location to see passes';
   byId('home-location').classList.toggle('is-unset', !state.observer);
   // With a satellite selected, the hero already asks for the location.
   byId('home-location').hidden = !state.observer && Boolean(state.selected);
@@ -1471,11 +1515,16 @@ function frame(timestamp, previous) {
 
 // Observer
 
-function saveObserver(observer) {
+// With shared, the observer is the default from khonsu setup: it is used but not written to
+// this browser, so the next location saved here replaces it for good.
+function saveObserver(observer, { shared = null } = {}) {
   state.observer = observer;
-  if (observer) storage.setItem('khonsu.observer', JSON.stringify(observer));
-  else storage.removeItem('khonsu.observer');
-  if (!savedPlaceName(observer)) storage.removeItem('khonsu.place');
+  state.sharedObserver = observer && shared ? shared : null;
+  if (!shared) {
+    if (observer) storage.setItem('khonsu.observer', JSON.stringify(observer));
+    else storage.removeItem('khonsu.observer');
+    if (!savedPlaceName(observer)) storage.removeItem('khonsu.place');
+  }
   globe?.setObserver(observer);
   // Directions in the current tracks belong to the old location.
   for (const entry of state.tracked.values()) entry.lookStale = true;
@@ -1496,6 +1545,15 @@ function saveObserver(observer) {
     globe.turnTo(observer.lat, observer.lon);
     setFollow(false);
   }
+}
+
+// On first load with no location saved in this browser, use the one saved by khonsu setup.
+// Nothing is requested when this browser has a location, and a failure changes nothing.
+async function adoptSharedObserver() {
+  const shared = await sharedObserver({ storage, fetchSettings: api.settings });
+  // The user may have set a location while the answer was on its way; theirs wins.
+  if (!shared || state.observer) return;
+  saveObserver(shared.observer, { shared: { name: shared.name } });
 }
 
 function openObserverDialog() {
@@ -2378,6 +2436,7 @@ async function start() {
   wireLearn();
   wireLayersPanel();
   renderObserverLabel();
+  adoptSharedObserver();
   renderSliderLabels();
   renderTracked();
   renderInspector();

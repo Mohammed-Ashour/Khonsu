@@ -105,6 +105,26 @@ export function readStoredObserver(storage) {
   }
 }
 
+// The location saved by `khonsu setup` or the TUI, offered by /api/v1/settings, as a default
+// for a browser that has none. A location saved in this browser always wins, so nothing is
+// requested when there is one. Any failure (an older server, a server that is not on
+// loopback and so shares nothing, a network error, a malformed answer) means no default.
+// Resolves to { observer, name } or null.
+export async function sharedObserver({ storage, fetchSettings }) {
+  if (readStoredObserver(storage)) return null;
+  try {
+    const settings = await fetchSettings();
+    const saved = settings?.observer;
+    if (typeof saved?.lat !== 'number' || typeof saved?.lon !== 'number') return null;
+    const { observer } = parseObserver({ lat: saved.lat, lon: saved.lon, alt: typeof saved.alt === 'number' ? saved.alt : 0 });
+    if (!observer) return null;
+    const name = typeof saved.name === 'string' ? saved.name.trim().slice(0, 80) : '';
+    return { observer, name };
+  } catch {
+    return null;
+  }
+}
+
 export function filterSatellites(items, query) {
   const needle = query.trim().toLowerCase();
   if (!needle) return items;

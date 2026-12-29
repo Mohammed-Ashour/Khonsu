@@ -50,6 +50,7 @@ export function createApi(fetchJSON = globalThis.fetch?.bind(globalThis)) {
     // The Sky home asks for each satellite's viewing windows at once, so each has its own key.
     nextVisible: (id, observer, time) => get('/api/v1/tonight', { norad_id: id, time: typeof time === 'number' ? wholeSeconds(time) : time, ...observerParams(observer) }, `next-visible:${id}`),
     sources: () => get('/api/v1/sources', {}, 'sources'),
+    settings: () => get('/api/v1/settings', {}, 'settings'),
     spaceWeather: () => get('/api/v1/space-weather', {}, 'space-weather'),
     launches: () => get('/api/v1/launches', {}, 'launches'),
     satelliteDetails: (id) => get('/api/v1/satellite-details', { norad_id: id }, 'satellite-details'),

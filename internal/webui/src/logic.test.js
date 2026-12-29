@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   annotatePasses, planWarnings, activeTransmitters, buildUrlState, canonicalId, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCountdown, formatDay, formatDuration,
   compassWord, darkWindowsOf, groupByNight, passReason, relativeDay,
-  dataAge, describeKp, explanationView, measuresView, formatFrequency, groupScenes, latestKp, launchLabel, nextLaunch, sameObjectName, summarizeHistory, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, PALETTE, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, shortCoordinate, sunlitAt, trailRange, validId, windowFrom,
+  dataAge, describeKp, explanationView, measuresView, formatFrequency, groupScenes, latestKp, launchLabel, nextLaunch, sameObjectName, summarizeHistory, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, PALETTE, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, trailRange, validId, windowFrom,
 } from './logic.js';
 
 test('compass points cover the circle and wrap', () => {
@@ -52,6 +52,26 @@ test('observer validation names the failing field', () => {
   assert.match(parseObserver({ lat: '', lon: '0' }).error, /Latitude/);
   assert.match(parseObserver({ lat: '0', lon: 'x' }).error, /Longitude/);
   assert.match(parseObserver({ lat: '0', lon: '0', alt: '500' }).error, /Altitude/);
+});
+
+test('the khonsu setup location is a default only when this browser has none', async () => {
+  const storage = (value) => ({ getItem: () => value });
+  let calls = 0;
+  const settings = (body) => async () => { calls += 1; return body; };
+  // A location saved here wins, and the server is not even asked.
+  assert.equal(await sharedObserver({ storage: storage('{"lat":1,"lon":2,"alt":0}'), fetchSettings: settings({ observer: { lat: 49.6, lon: 6.1, alt: 0.3 } }) }), null);
+  assert.equal(calls, 0);
+  assert.deepEqual(
+    await sharedObserver({ storage: storage(null), fetchSettings: settings({ observer: { lat: 49.6, lon: 6.1, alt: 0.3, name: ' Luxembourg ' } }) }),
+    { observer: { lat: 49.6, lon: 6.1, alt: 0.3 }, name: 'Luxembourg' },
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(await sharedObserver({ storage: storage(null), fetchSettings: settings({ observer: { lat: 49.6, lon: 6.1 } }) }), { observer: { lat: 49.6, lon: 6.1, alt: 0 }, name: '' });
+  // No saved location, a non-loopback server, bad values and failures all mean no default.
+  for (const body of [{ observer: null }, {}, null, { observer: { lat: 95, lon: 0 } }, { observer: { lat: '49', lon: '6' } }]) {
+    assert.equal(await sharedObserver({ storage: storage(null), fetchSettings: settings(body) }), null, JSON.stringify(body));
+  }
+  assert.equal(await sharedObserver({ storage: storage(null), fetchSettings: async () => { throw new Error('404'); } }), null);
 });
 
 test('stored observers survive bad data', () => {

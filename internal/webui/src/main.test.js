@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { createLessonPlayer } from './lesson.js';
+import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
 
 // main.js boots the browser on import. Evaluate its exact functions without booting it.
 const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
@@ -457,7 +458,8 @@ for (const visible of [true, false]) {
         byId: () => headline,
         selectedEntry: () => ({ name: 'ISS', track: {}, color: 'red' }),
         state: { observer: {}, utc: true, plan: { warnings, tonight: { dark_start: '2026-11-14T20:00:00Z' } } },
-        nextVisible: () => visible ? { start: { at: new Date(Date.now() + 86400000).toISOString(), azimuth_deg: 225 }, end: { at: new Date(Date.now() + 86700000).toISOString() }, peak: { elevation_deg: 40, azimuth_deg: 2 } } : null,
+        nextVisible: () => visible ? { start: { at: new Date(Date.now() + 86400000).toISOString(), azimuth_deg: 225 }, end: { at: new Date(Date.now() + 86700000).toISOString() }, peak: { elevation_deg: 40, azimuth_deg: 2 }, brightness: { magnitude: -3.8, label: 'very bright' } } : null,
+        brightnessWord,
         element: (tag, className, textContent) => ({ tag, className, textContent, dataset: {}, append() {}, setAttribute() {}, addEventListener() {} }),
         formatCountdown: () => 'in 1 day', formatClock: () => '20:00:00', relativeDay: () => 'tomorrow', compassWord: () => 'southwest',
         SIGHTING_CAVEAT: 'Weather and brightness are not included.', PLAN_HOURS: 48,
@@ -474,6 +476,8 @@ for (const visible of [true, false]) {
       const main = headline.children.find((node) => node.className === 'headline-main').textContent;
       assert.equal(main, visible ? 'Visible tomorrow at 20:00' : 'Not visible in the next 48 hours');
       assert.match(headline.textContent, visible ? /ISS: Visible tomorrow at 20:00, look southwest, up to 40°/ : /not visible/, 'the answer is announced once');
+      // A visible window shows one brightness word on the hero.
+      assert.equal(headline.children.filter((node) => node.className === 'headline-bright').length, visible ? 1 : 0);
     });
   }
 }
@@ -630,4 +634,78 @@ test('a viewing window offers a calendar file and a reminder that toggles', asyn
   const late = app.windowActions(entry, soon, 'hero');
   assert.equal(late.length, 1);
   assert.deepEqual(late[0].children.map((node) => node.textContent), ['Add to calendar']);
+});
+
+test('the khonsu setup location is used, marked, and never saved in the browser', async () => {
+  const written = [];
+  const storage = { getItem: () => null, setItem: (...args) => written.push(args), removeItem: (key) => written.push([key]) };
+  const state = { observer: null, sharedObserver: null };
+  const saved = [];
+  const app = actualFunctions(['adoptSharedObserver'], {
+    state, storage, api: { settings: async () => ({ observer: { lat: 49.61, lon: 6.13, alt: 0.3, name: 'Luxembourg' } }) },
+    sharedObserver: async ({ fetchSettings }) => { const { observer } = await fetchSettings(); return { observer: { lat: observer.lat, lon: observer.lon, alt: observer.alt }, name: observer.name }; },
+    saveObserver: (observer, options) => saved.push([observer, options]),
+  });
+  await app.adoptSharedObserver();
+  assert.equal(JSON.stringify(saved), JSON.stringify([[{ lat: 49.61, lon: 6.13, alt: 0.3 }, { shared: { name: 'Luxembourg' } }]]));
+  // A location the user set while the request was on its way wins.
+  state.observer = { lat: 1, lon: 2, alt: 0 };
+  await app.adoptSharedObserver();
+  assert.equal(saved.length, 1);
+
+  const label = { textContent: '' };
+  const home = { textContent: '', classList: { toggle() {} }, hidden: false };
+  const button = { attributes: {}, classList: { toggle() {} }, setAttribute(name, value) { this.attributes[name] = value; } };
+  const nodes = { 'observer-open': button, 'observer-label': label, 'home-location-label': home, 'home-location': home };
+  const view = actualFunctions(['renderObserverLabel'], {
+    byId: (id) => nodes[id], savedPlaceName: () => '', shortCoordinate: (value, north) => `${value}° ${north}`,
+    state: { observer: { lat: 49.61, lon: 6.13, alt: 0.3 }, sharedObserver: { name: 'Luxembourg' } },
+  });
+  view.renderObserverLabel();
+  assert.equal(home.textContent, 'From Luxembourg (from khonsu setup)');
+  assert.equal(label.textContent, 'Luxembourg');
+  assert.match(button.attributes['aria-label'], /Luxembourg \(from khonsu setup\)/);
+  const unnamed = actualFunctions(['renderObserverLabel'], {
+    byId: (id) => nodes[id], savedPlaceName: () => 'Somewhere saved', shortCoordinate: (value, north) => `${value}° ${north}`,
+    state: { observer: { lat: 49.61, lon: 6.13, alt: 0.3 }, sharedObserver: { name: '' } },
+  });
+  unnamed.renderObserverLabel();
+  assert.equal(home.textContent, 'From 49.61° N, 6.13° E (from khonsu setup)');
+
+  // saveObserver keeps a shared default out of the browser's storage.
+  const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(!shared\) \{\s*if \(observer\) storage\.setItem\('khonsu\.observer'/);
+  assert.deepEqual(written, []);
+});
+
+// A minimal element that keeps its children and text, for the pass row and detail.
+function textNode(tag, className = '', textContent = '') {
+  return {
+    tag, className, children: [], attributes: {}, dataset: {},
+    get textContent() { return textContent + this.children.map((child) => typeof child === 'string' ? child : child.textContent).join(''); },
+    set textContent(value) { textContent = value; },
+    append(...nodes) { this.children.push(...nodes); },
+    setAttribute(name, value) { this.attributes[name] = value; },
+  };
+}
+
+test('visible pass rows show one brightness word, marked as an estimate', () => {
+  const app = actualFunctions(['passElevation'], { element: textNode, brightnessWord });
+  const row = (brightness) => app.passElevation({ maximum_elevation_deg: 47.4, visible: { brightness } });
+  const bright = row({ magnitude: -1.2, label: 'bright' });
+  assert.equal(bright.textContent, 'up to 47° · estimated brightness: bright');
+  assert.ok(bright.children.some((node) => node.className === 'sr-only' && /estimated/.test(node.textContent)));
+  assert.equal(row(undefined).textContent, 'up to 47°');
+  // A pass you can't see keeps its reason and no word.
+  assert.equal(app.passElevation({ maximum_elevation_deg: 12, visible: null, reason: 'Too low' }).textContent, 'up to 12° · too low');
+});
+
+test('the pass detail gives the magnitude, says estimate and explains it', () => {
+  const app = actualFunctions(['brightnessBlock'], { element: textNode, brightnessWord, brightnessDetail, brightnessExplanation });
+  const known = app.brightnessBlock({ magnitude: -3.84, label: 'very bright' });
+  assert.match(known.textContent, /^Very bright · magnitude −3\.8 at its highest · estimate/);
+  assert.match(known.textContent, /About this estimate.*flares, tumbling/);
+  const unknown = app.brightnessBlock(null);
+  assert.match(unknown.textContent, /^Brightness unknown/);
+  assert.match(unknown.textContent, /Why unknown\?.*does not guess/);
 });

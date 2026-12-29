@@ -411,6 +411,9 @@ input::placeholder { color: var(--text-placeholder); opacity: 1; }
 .headline.is-quiet .headline-main { font-size: var(--fs-xl); }
 .headline-sub { margin-top: var(--s-2); color: var(--text-1); font-size: var(--fs-md); line-height: 1.45; }
 .headline-sub.plan-warning { margin-top: var(--s-3); color: var(--text-2); font-size: var(--fs-xs); }
+.headline-bright { margin-top: var(--s-2); font-size: var(--fs-md); line-height: 1.3; }
+.headline-bright-word { color: var(--accent); font-weight: var(--fw-bold); }
+.headline-bright-note { color: var(--text-3); font-size: var(--fs-xs); }
 .headline .btn { justify-self: start; margin-top: var(--s-3); }
 .headline-open { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
 .headline-open:focus-visible { outline-offset: 2px; }
@@ -458,6 +461,15 @@ input::placeholder { color: var(--text-placeholder); opacity: 1; }
 .pass-detail { grid-area: detail; font-size: var(--fs-sm); }
 .pass-elevation { grid-area: elevation; color: var(--text-3); font-size: var(--fs-xs); }
 .pass-flag { grid-area: badge; color: var(--accent); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+/* Brightness: one word on visible rows, the magnitude and "estimate" in the pass detail. */
+.pass-bright { color: var(--text-2); }
+.sky-brightness { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.sky-bright { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; text-align: center; }
+.sky-bright-word { color: var(--accent); font-weight: var(--fw-bold); }
+.sky-bright-word.is-unknown { color: var(--text-2); font-weight: var(--fw-medium); }
+.sky-bright-more { margin-top: var(--s-1); }
+.sky-bright-more > summary { justify-content: center; font-size: var(--fs-xs); color: var(--text-3); }
+.sky-bright-more .note { margin-top: var(--s-1); font-size: var(--fs-xs); }
 .pass-hidden { margin-top: var(--s-1); }
 .pass-hidden > summary { min-height: var(--control-sm); padding: var(--s-1) 0; font-size: var(--fs-sm); color: var(--text-3); }
 .pass-hidden[open] > summary { margin-bottom: var(--s-1); }
