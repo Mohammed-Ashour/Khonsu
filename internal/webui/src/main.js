@@ -16,6 +16,10 @@ import { createLearnHub } from './learn.js';
 import { createSkyBar } from './skybar.js';
 import { icon, setIcon } from './ui.js';
 import { auroraChance } from './aurora.js';
+import { downloadIcs, eventFromWindow } from './ics.js';
+import { createReminders, LEAD_MS, reminderId, reminderText } from './reminders.js';
+import { createPlaceIndex, placeLabel, searchPlaces } from './places.js';
+import { applyTheme, NIGHT_OFFER_KEY, readTheme, saveTheme, shouldOfferNight } from './theme.js';
 
 const LIST_LIMIT = 200;
 const PASS_REFRESH_MS = 10 * 60000;
@@ -27,7 +31,11 @@ const GROUP_HEAD_START_MS = 1500;
 const byId = (id) => document.getElementById(id);
 const api = createApi();
 const storage = safeStorage(() => window.localStorage);
+const reminders = createReminders({ storage, notify: (item) => remind(item), onChange: () => renderReminders() });
+const placeIndex = createPlaceIndex();
 migrateStorage(storage);
+// Night mode is applied before anything renders, so a dark-adapted eye never sees the indigo.
+applyTheme(readTheme(storage));
 
 const state = {
   tracked: new Map(),
@@ -682,7 +690,14 @@ function passRow(pass, forecast) {
     element('span', 'pass-detail', `${compassPoint(pass.start_azimuth_deg)} to ${compassPoint(pass.end_azimuth_deg)} · ${formatDuration(end - start).replace(/ \d+ s$/, '')}${cloudText}`),
     element('span', 'pass-elevation', `up to ${Math.round(pass.maximum_elevation_deg)}°${pass.visible ? '' : ` · ${pass.reason.charAt(0).toLowerCase()}${pass.reason.slice(1)}`}`),
   );
-  if (pass.visible) button.append(element('span', 'pass-flag', 'Visible'));
+  if (pass.visible) {
+    const flag = element('span', 'pass-flag', 'Visible');
+    if (reminders.has(reminderId(state.selected, Date.parse(pass.visible.start.at)))) {
+      flag.prepend(icon('bell-on'));
+      flag.append(element('span', 'sr-only', ', reminder set'));
+    }
+    button.append(flag);
+  }
   button.addEventListener('click', () => choosePass(pass));
   return [button, ...(isActive ? [renderActivePass()] : [])];
 }
@@ -809,6 +824,8 @@ function renderActivePass() {
   });
   actions.append(jump);
   box.append(plot, words, legend, actions);
+  const entry = selectedEntry();
+  if (pass.visible && entry) box.append(...windowActions(entry, pass.visible, 'pass'));
   return box;
 }
 
@@ -874,6 +891,7 @@ async function refreshPlan(force = false) {
   }
   renderPasses();
   renderHeadline();
+  renderNightOffer();
 }
 
 async function refreshReport() {
@@ -1087,7 +1105,7 @@ function renderHeadline() {
   if (visible) {
     const words = visibleWords(visible);
     answer = `${entry.name}: ${words.main}, ${words.look}.`;
-    headline.append(open, element('p', 'headline-main', words.main), named(`${entry.name} · ${words.when} · ${words.look}`), compass(visible.start.azimuth_deg), safety, more);
+    headline.append(open, element('p', 'headline-main', words.main), named(`${entry.name} · ${words.when} · ${words.look}`), compass(visible.start.azimuth_deg), ...windowActions(entry, visible, 'hero'), safety, more);
     finish();
     return;
   }
@@ -1115,6 +1133,110 @@ function compass(azimuth) {
   make('text', { x: 28, y: 7, class: 'compass-n' }, svg).textContent = 'N';
   make('path', { d: 'M28 13 L32 30 L28 27 L24 30 Z', class: 'compass-needle', transform: `rotate(${Math.round(azimuth)} 28 30)` }, svg);
   return svg;
+}
+
+// Planning a sighting: "Add to calendar" and "Remind me 10 min before" for one viewing window.
+// Both stay in the browser. The calendar file and the reminder hold no location.
+function windowEvent(entry, visible) {
+  return eventFromWindow(visible, { norad: entry.id, name: entry.name });
+}
+
+function calendarTime(time) {
+  return state.utc ? `${hhmm(time)} UTC` : hhmm(time);
+}
+
+function windowActions(entry, visible, place) {
+  const start = Date.parse(visible.start.at);
+  const actions = element('div', place === 'hero' ? 'headline-actions' : 'pass-actions');
+  const calendar = element('button', 'btn btn-sm', 'Add to calendar');
+  calendar.type = 'button';
+  calendar.dataset.focus = `${place}-calendar`;
+  calendar.prepend(icon('calendar'));
+  calendar.addEventListener('click', () => {
+    downloadIcs(windowEvent(entry, visible), { formatTime: calendarTime });
+    announce(`A calendar file for ${entry.name} at ${hhmm(start)} was downloaded. Open it to add the event.`);
+  });
+  actions.append(calendar);
+  const note = element('p', 'reminder-note');
+  // A window that has opened, or opens within the lead time, is past reminding.
+  if (start - Date.now() > 60000) {
+    const id = reminderId(entry.id, start);
+    const set = reminders.has(id);
+    const remind = element('button', `btn btn-sm${set ? ' is-set' : ''}`, set ? 'Reminder set · Cancel' : 'Remind me 10 min before');
+    remind.type = 'button';
+    remind.dataset.focus = `${place}-remind`;
+    remind.prepend(icon(set ? 'bell-on' : 'bell'));
+    remind.addEventListener('click', () => toggleReminder(entry, visible));
+    actions.append(remind);
+    note.textContent = set ? reminderNote(start) : 'Reminders work only while this tab is open.';
+  }
+  return note.textContent ? [actions, note] : [actions];
+}
+
+function notificationsAllowed() {
+  return typeof Notification !== 'undefined' && Notification.permission === 'granted';
+}
+
+function reminderNote(start) {
+  const at = hhmm(Math.max(Date.now(), start - LEAD_MS));
+  return notificationsAllowed()
+    ? `Keep this tab open: Khonsu alerts you at ${at}.`
+    : `Keep this tab open: Khonsu alerts you in this page at ${at}, because notifications are off for this site.`;
+}
+
+// Permission is asked only here, when someone asks for a reminder.
+async function toggleReminder(entry, visible) {
+  const start = Date.parse(visible.start.at);
+  const id = reminderId(entry.id, start);
+  if (reminders.has(id)) {
+    reminders.cancel(id);
+    announce(`Reminder for ${entry.name} cancelled.`);
+    return;
+  }
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    try {
+      await Notification.requestPermission();
+    } catch {
+      // Older browsers take a callback instead; the page notice still works.
+    }
+  }
+  if (reminders.add({ norad: entry.id, name: entry.name, start, look: compassWord(visible.start.azimuth_deg) })) {
+    announce(`Reminder set. ${reminderNote(start)}`);
+  }
+}
+
+// A reminder came due: a system notification when allowed, and always a notice in the page.
+function remind(item) {
+  const text = reminderText(item, Math.max(0, Math.round((item.start - Date.now()) / 60000)));
+  if (notificationsAllowed()) {
+    try {
+      new Notification(text.title, { body: text.body, tag: item.id });
+    } catch {
+      // Some mobile browsers only notify from a service worker; the page notice covers them.
+    }
+  }
+  const notice = byId('reminder-notice');
+  const dismiss = element('button', 'btn btn-sm', 'Dismiss');
+  dismiss.type = 'button';
+  dismiss.addEventListener('click', () => {
+    notice.hidden = true;
+    byId('catalog-title').focus({ preventScroll: true });
+  });
+  notice.replaceChildren(element('strong', '', text.title), element('p', '', text.body), dismiss);
+  notice.hidden = false;
+}
+
+function renderReminders() {
+  const headline = byId('headline');
+  if (state.plan) keepFocus(headline, renderHeadline);
+  renderPasses();
+}
+
+function announce(message) {
+  const node = byId('action-status');
+  // Cleared first, so the same message twice is still read out.
+  node.textContent = '';
+  setTimeout(() => { node.textContent = message; }, 50);
 }
 
 // Your satellites' next viewing windows, for the home list. The selected satellite's full
@@ -1186,9 +1308,20 @@ function renderAuroraLine() {
   node.textContent = chance ? `Aurora: ${chance} from here (a rough estimate, not a forecast)` : '';
 }
 
+// The place chosen in the search, if it is still the saved location. Kept only in this browser.
+function savedPlaceName(observer) {
+  if (!observer) return '';
+  try {
+    const place = JSON.parse(storage.getItem('khonsu.place'));
+    return place?.lat === observer.lat && place?.lon === observer.lon && typeof place.name === 'string' ? place.name : '';
+  } catch {
+    return '';
+  }
+}
+
 function renderObserverLabel() {
   const button = byId('observer-open');
-  const place = state.observer ? `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}` : '';
+  const place = state.observer ? savedPlaceName(state.observer) || `${shortCoordinate(state.observer.lat, 'N', 'S')}, ${shortCoordinate(state.observer.lon, 'E', 'W')}` : '';
   button.classList.toggle('is-set', Boolean(state.observer));
   button.setAttribute('aria-label', state.observer ? `Your location: ${place}. Change it` : 'Set your location');
   byId('observer-label').textContent = place || 'Set your location';
@@ -1342,6 +1475,7 @@ function saveObserver(observer) {
   state.observer = observer;
   if (observer) storage.setItem('khonsu.observer', JSON.stringify(observer));
   else storage.removeItem('khonsu.observer');
+  if (!savedPlaceName(observer)) storage.removeItem('khonsu.place');
   globe?.setObserver(observer);
   // Directions in the current tracks belong to the old location.
   for (const entry of state.tracked.values()) entry.lookStale = true;
@@ -1372,7 +1506,108 @@ function openObserverDialog() {
   byId('observer-error').textContent = '';
   byId('observer-found').textContent = '';
   byId('observer-locate').disabled = false;
+  byId('place-input').value = '';
+  showPlaces([]);
+  byId('place-status').textContent = '';
   byId('observer-dialog').showModal();
+}
+
+// "City or town": a combobox over the place list built into Khonsu. The list is fetched from
+// this server the first time the field is focused, and every search runs in the browser.
+let placeOptions = [];
+let placeActive = -1;
+
+function showPlaces(results, active = -1) {
+  placeOptions = results;
+  placeActive = active;
+  const input = byId('place-input');
+  const list = byId('place-options');
+  list.replaceChildren(...results.map((place, index) => {
+    const option = element('li', 'place-option');
+    option.id = `place-option-${index}`;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(index === active));
+    option.append(element('strong', '', place.name), element('span', '', placeLabel(place)));
+    // Keeps focus in the field, so the click below still sees the combobox.
+    option.addEventListener('pointerdown', (event) => event.preventDefault());
+    option.addEventListener('click', () => choosePlace(place));
+    return option;
+  }));
+  input.setAttribute('aria-expanded', String(results.length > 0));
+  if (active >= 0) {
+    input.setAttribute('aria-activedescendant', `place-option-${active}`);
+    byId(`place-option-${active}`).scrollIntoView({ block: 'nearest' });
+  } else {
+    input.removeAttribute('aria-activedescendant');
+  }
+}
+
+async function searchPlaceInput() {
+  const input = byId('place-input');
+  const status = byId('place-status');
+  const query = input.value;
+  status.classList.remove('sr-only');
+  if (!query.trim()) {
+    showPlaces([]);
+    status.textContent = '';
+    return;
+  }
+  let list;
+  try {
+    if (!placeIndex.loaded()) status.textContent = 'Loading places…';
+    list = await placeIndex.load();
+  } catch {
+    showPlaces([]);
+    status.textContent = 'The place list could not be loaded. Use your current location or enter coordinates instead.';
+    return;
+  }
+  // A newer keystroke has already searched.
+  if (input.value !== query) return;
+  const results = searchPlaces(list, query);
+  showPlaces(results);
+  // The count is for screen readers; the list itself shows it to everyone else.
+  status.classList.toggle('sr-only', results.length > 0);
+  status.textContent = results.length ? `${results.length} ${results.length === 1 ? 'place' : 'places'}. Use the arrow keys to choose.` : `No town or city matches “${query.trim()}”. The list has places with at least 35,000 people, so try the nearest larger town.`;
+}
+
+function choosePlace(place) {
+  const parsed = parseObserver({ lat: place.lat, lon: place.lon, alt: 0 });
+  if (parsed.error) return;
+  storage.setItem('khonsu.place', JSON.stringify({ name: place.name, lat: parsed.observer.lat, lon: parsed.observer.lon }));
+  saveObserver(parsed.observer);
+  byId('observer-dialog').close();
+  announce(`Location set to ${place.name}, ${placeLabel(place)}.`);
+}
+
+function wirePlaceSearch() {
+  const input = byId('place-input');
+  // Loading starts on first focus, never at startup.
+  input.addEventListener('focus', () => {
+    if (!placeIndex.loaded()) placeIndex.load().catch(() => {});
+    if (input.value.trim()) searchPlaceInput();
+  });
+  input.addEventListener('input', searchPlaceInput);
+  input.addEventListener('keydown', (event) => {
+    const count = placeOptions.length;
+    if (event.key === 'ArrowDown' && count) {
+      event.preventDefault();
+      showPlaces(placeOptions, (placeActive + 1) % count);
+    } else if (event.key === 'ArrowUp' && count) {
+      event.preventDefault();
+      showPlaces(placeOptions, placeActive <= 0 ? count - 1 : placeActive - 1);
+    } else if (event.key === 'Enter') {
+      // Enter picks the highlighted place, or the best match, instead of submitting the form.
+      event.preventDefault();
+      const place = placeOptions[Math.max(0, placeActive)];
+      if (place) choosePlace(place);
+    } else if (event.key === 'Escape' && count) {
+      // The first Escape closes the list; the next one closes the sheet.
+      event.preventDefault();
+      event.stopPropagation();
+      showPlaces([]);
+    }
+  });
+  input.addEventListener('blur', () => showPlaces([]));
 }
 
 function setPicking(value) {
@@ -1672,6 +1907,7 @@ function wireObserver() {
     setPicking(true);
   });
   if (!globe) pick.disabled = true;
+  wirePlaceSearch();
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !byId('pick-hint').hidden) {
       event.preventDefault();
@@ -1876,6 +2112,97 @@ function setMenuOpen(open, returnFocus = true) {
   else if (returnFocus) byId('menu-open').focus();
 }
 
+// Red night mode, from the menu or the after-dusk offer. Remembered in khonsu.theme.
+function setTheme(theme) {
+  saveTheme(storage, theme);
+  applyTheme(theme);
+  renderTheme();
+}
+
+function renderTheme() {
+  const night = readTheme(storage) === 'night';
+  byId('theme-default').setAttribute('aria-pressed', String(!night));
+  byId('theme-night').setAttribute('aria-pressed', String(night));
+  renderNightOffer();
+}
+
+// Offered once on the Sky home, while the observer's sky is dark. Either answer is remembered.
+function renderNightOffer() {
+  const offer = byId('night-offer');
+  const tonight = state.plan?.tonight;
+  const show = shouldOfferNight({
+    darkStart: tonight?.dark_start,
+    darkEnd: tonight?.dark_end,
+    now: Date.now(),
+    theme: readTheme(storage),
+    offered: storage.getItem(NIGHT_OFFER_KEY) === '1',
+  });
+  if (offer.hidden === !show) return;
+  offer.hidden = !show;
+}
+
+function answerNightOffer(night) {
+  storage.setItem(NIGHT_OFFER_KEY, '1');
+  if (night) setTheme('night');
+  renderNightOffer();
+  byId('catalog-title').focus({ preventScroll: true });
+  announce(night ? 'Night mode is on. Turn it off in More options.' : 'Night mode stays off. It is in More options.');
+}
+
+function wireTheme() {
+  byId('theme-default').addEventListener('click', () => setTheme('default'));
+  byId('theme-night').addEventListener('click', () => setTheme('night'));
+  byId('night-offer-yes').addEventListener('click', () => answerNightOffer(true));
+  byId('night-offer-no').addEventListener('click', () => answerNightOffer(false));
+  renderTheme();
+}
+
+// Keyboard shortcuts: / search, [ and ] modes, space play or pause, L live. None of them
+// fire while typing, inside a dialog, with a modifier held, or on a focused control.
+const MODES = ['mode-sky', 'layers-open', 'learn-open'];
+
+function shortcutTarget(event) {
+  const target = event.target;
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (document.querySelector('dialog[open]')) return false;
+  if (target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return false;
+  return true;
+}
+
+function handleShortcut(event) {
+  if (!shortcutTarget(event)) return;
+  const key = event.key;
+  if (key === '/') {
+    event.preventDefault();
+    const input = byId('filter-input');
+    input.focus();
+    setSearchOpen(true);
+  } else if (key === '[' || key === ']') {
+    event.preventDefault();
+    const current = Math.max(0, MODES.findIndex((id) => byId(id).getAttribute('aria-current') === 'true'));
+    const next = MODES[(current + (key === ']' ? 1 : MODES.length - 1)) % MODES.length];
+    byId(next).click();
+    byId(next).focus({ preventScroll: true });
+  } else if (key === ' ' && !event.target?.closest?.('button, a, summary, [role="tab"], [role="option"]')) {
+    event.preventDefault();
+    byId('play-button').click();
+  } else if (key === 'l' || key === 'L') {
+    event.preventDefault();
+    setLive(true);
+  }
+}
+
+function wireShortcuts() {
+  const dialog = byId('shortcuts-dialog');
+  byId('shortcuts-open').addEventListener('click', () => {
+    setMenuOpen(false, false);
+    dialog.showModal();
+  });
+  byId('shortcuts-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => byId('menu-open').focus());
+  document.addEventListener('keydown', handleShortcut);
+}
+
 function wireMenu() {
   const button = byId('menu-open');
   button.addEventListener('click', () => setMenuOpen(byId('menu-popover').hidden));
@@ -2046,6 +2373,8 @@ async function start() {
   wireControls();
   wireObserver();
   wireDataDialog();
+  wireTheme();
+  wireShortcuts();
   wireLearn();
   wireLayersPanel();
   renderObserverLabel();
@@ -2057,7 +2386,14 @@ async function start() {
   setInterval(() => {
     refreshPlan();
     refreshHomePlans();
+    renderNightOffer();
   }, 60000);
+  // Saved reminders come back with the page; past ones are dropped. A hidden tab's timers are
+  // slowed down, so anything that came due meanwhile fires when the tab is shown again.
+  reminders.restore();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) reminders.check();
+  });
 
   const initial = parseUrlState(location.search);
   // A group's response provides all of its satellites, so give it a moment to

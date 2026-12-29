@@ -72,6 +72,9 @@ func run() error {
 	if err := add("Atkinson Hyperlegible Next", "Bundled in the web app (internal/webui/dist/fonts), from https://github.com/googlefonts/atkinson-hyperlegible-next via @fontsource-variable/atkinson-hyperlegible-next 6.0.0", "internal/webui/src/fonts/OFL.txt"); err != nil {
 		return err
 	}
+	if err := add("GeoNames", "Place list for the web app's location search (internal/webui/dist/places.tsv)", "internal/webui/scripts/GEONAMES-NOTICE.md"); err != nil {
+		return err
+	}
 	for _, m := range modules {
 		n, err := moduleNotice(m)
 		if err != nil {

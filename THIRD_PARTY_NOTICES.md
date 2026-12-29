@@ -196,6 +196,24 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+## GeoNames
+
+Place list for the web app's location search (internal/webui/dist/places.tsv)
+
+```text
+Place names and coordinates from GeoNames (https://www.geonames.org/), licensed under
+the Creative Commons Attribution 4.0 International License (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/).
+
+Source files: cities15000.zip, admin1CodesASCII.txt and countryInfo.txt from
+https://download.geonames.org/export/dump/, downloaded 2026-12-29.
+
+Changes: internal/webui/scripts/build-places.mjs keeps places with a population of at
+least 35,000, drops city districts and historical places, rounds coordinates to two
+decimals and populations to two significant figures, and joins region and country names.
+The data is provided by GeoNames "as is", without warranty of any kind.
+```
+
 ## github.com/Mohammed-Ashour/go-satellite-v2 v0.0.0-20250421083854-5e798e1d6f5b
 
 https://github.com/Mohammed-Ashour/go-satellite-v2/blob/5e798e1d6f5b/LICENSE
