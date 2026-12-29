@@ -12,20 +12,20 @@ import (
 
 func init() { RootCmd.Commands = append(RootCmd.Commands, newPassesCommand()) }
 func newPassesCommand() *cli.Command {
-	flags := append(sourceFlags(), machineFlags()...)
-	flags = append(flags, &cli.StringFlag{Name: "time", Usage: "Window start in RFC3339 (default: now)"}, &cli.FloatFlag{Name: "lat", Usage: "Observer latitude in degrees", Required: true}, &cli.FloatFlag{Name: "lon", Usage: "Observer longitude in degrees", Required: true}, &cli.FloatFlag{Name: "alt", Usage: "Observer altitude in km"}, &cli.DurationFlag{Name: "duration", Value: 24 * time.Hour, Usage: "Forecast duration, up to 720h"}, &cli.DurationFlag{Name: "step", Value: time.Minute, Usage: "Sampling interval, at least 1s"})
+	flags := append(sourceFlags(), machineFlags("ics")...)
+	flags = append(flags, &cli.StringFlag{Name: "time", Usage: "Window start in RFC3339 (default: now)"}, &cli.FloatFlag{Name: "lat", Usage: "Observer latitude in degrees (default: saved settings)"}, &cli.FloatFlag{Name: "lon", Usage: "Observer longitude in degrees (default: saved settings)"}, &cli.FloatFlag{Name: "alt", Usage: "Observer altitude in km"}, &cli.DurationFlag{Name: "duration", Value: 24 * time.Hour, Usage: "Forecast duration, up to 720h"}, &cli.DurationFlag{Name: "step", Value: time.Minute, Usage: "Sampling interval, at least 1s"})
 	return &cli.Command{Name: "passes", Usage: "Estimate passes above the observer's horizon", ArgsUsage: "[NORAD-ID]", Flags: flags, Action: planPasses}
 }
 func planPasses(ctx context.Context, c *cli.Command) error {
-	if err := checkFormat(c, false); err != nil {
+	if err := checkFormat(c, "ics"); err != nil {
 		return commandError(c, err)
 	}
 	instant, err := evaluationTime(c, false)
 	if err != nil {
 		return commandError(c, err)
 	}
-	obs := orbit.Observer{Lat: c.Float("lat"), Lon: c.Float("lon"), Alt: c.Float("alt")}
-	if err := obs.Validate(); err != nil {
+	obs, err := savedObserver(c)
+	if err != nil {
 		return commandError(c, err)
 	}
 	record, p, warnings, err := loadElement(ctx, c)
@@ -43,8 +43,12 @@ func planPasses(ctx context.Context, c *cli.Command) error {
 	}
 	result := output.PassPlanV1(record.CatalogID, obs, instant, duration, step, passes)
 	warnings = append(warnings, output.Warning{Code: "sampled_passes", Message: "Pass events are estimates, and a pass shorter than the sampling step can be missed. Use khonsu tonight for naked-eye visibility."})
-	if c.String("format") == "json" {
+	switch c.String("format") {
+	case "json":
 		return emitResult(c, "passes", result, p, warnings)
+	case "ics":
+		printWarnings(c, warnings)
+		return writeCalendar(c, output.PassesCalendar(record.Name, record.CatalogID, passes, time.Now()))
 	}
 	printWarnings(c, warnings)
 	fmt.Fprintf(c.Writer, "Pass estimates for %s (%s), %s through %s\n", record.Name, record.CatalogID, result.WindowStart.Format(time.RFC3339), result.WindowEnd.Format(time.RFC3339))

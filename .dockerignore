@@ -1,0 +1,13 @@
+.git
+.github
+.claude
+.local-artifacts
+.opencode
+bin
+dist
+khonsu
+**/node_modules
+examples/calendar/build
+assets
+reports
+public

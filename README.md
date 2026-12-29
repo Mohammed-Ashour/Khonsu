@@ -42,7 +42,7 @@ go install github.com/Mohammed-Ashour/khonsu@latest
 khonsu web          # opens the app in your browser
 ```
 
-No account is required. To save a location for terminal pass estimates, or to connect an optional free [Space-Track](https://www.space-track.org/auth/createAccount) account, run `khonsu setup`, and press Enter to skip any question. The web app keeps its own location in your browser. From a checkout, `make install` and `make web` do the same, and `make help` lists the rest.
+No account is required. To save a location for terminal pass estimates, or to connect an optional free [Space-Track](https://www.space-track.org/auth/createAccount) account, run `khonsu setup`, and press Enter to skip any question. The web app keeps its own location in your browser. From a checkout, `make install` and `make web` do the same, and `make help` lists the rest. To run the web app in a container, see [Docker](docs/web-app.md#docker).
 
 ## What you can do
 
@@ -62,6 +62,14 @@ Sat 14 Nov  visible for 2m 25s
 ```
 
 In the web app, set your location and open **Sky**. You get a countdown to the next viewing window, a sky plot of where to look, and a *Window* badge on each pass that is sunlit in a dark sky. Brightness, weather and obstructions may still prevent a sighting. **Check clouds near me** adds the forecast cloud cover for each one. `khonsu passes` does the same for any satellite.
+
+### Get a reminder before it passes
+
+`khonsu watch` alerts you 10 minutes before each viewing window, on the terminal, on your phone through [ntfy](https://ntfy.sh/), or as JSON to a webhook for home automation. It runs until stopped, or checks once with `--once` for cron, and never sends the same pass twice. `--format ics` on `tonight` and `passes` puts the windows in your calendar instead. See [pass alerts](docs/watch.md).
+
+```bash
+khonsu watch --ntfy my-khonsu-topic
+```
 
 ### Find any satellite
 
@@ -182,11 +190,11 @@ Every command can print versioned JSON, so Khonsu fits into scripts, notebooks a
 
 ```bash
 khonsu report 40697 --format json | jq -r '.data.orbit.explanation.statements[].text'
-khonsu passes --lat 51.48 --lon 0 25544 --format json | khonsu calendar > iss.ics   # passes in your calendar
-khonsu viz 25544                                                                  # a 3D orbit page you can share
+khonsu tonight --lat 51.48 --lon 0 --format ics > iss.ics   # viewing windows in your calendar, with a reminder
+khonsu viz 25544                                            # a 3D orbit page you can share
 ```
 
-The calendar is an [extension](docs/extensions.md), a small program any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
+`passes` and `tonight` write [calendar files](docs/extensions.md#calendar-files) directly, and `/api/v1/tonight?format=ics` does the same over HTTP. Commands Khonsu lacks can come from [extensions](docs/extensions.md), small programs any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
 
 ## Your data stays yours
 

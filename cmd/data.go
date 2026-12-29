@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Mohammed-Ashour/khonsu/internal/catalog"
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
+	"github.com/Mohammed-Ashour/khonsu/internal/ical"
 	"github.com/Mohammed-Ashour/khonsu/internal/output"
 	"github.com/urfave/cli/v3"
 )
@@ -27,8 +29,12 @@ func cacheFlags() []cli.Flag {
 func sourceFlags() []cli.Flag {
 	return append(cacheFlags(), &cli.StringFlag{Name: "file", Usage: "Read a single satellite from a local TLE or GP JSON file; - reads stdin"})
 }
-func machineFlags() []cli.Flag {
-	return []cli.Flag{&cli.StringFlag{Name: "format", Value: "text", Usage: "Output format: text or json"}, &cli.StringFlag{Name: "schema-version", Value: output.SchemaVersion, Usage: "JSON schema version"}}
+
+// machineFlags adds --format and --schema-version. Extra formats join text and json.
+func machineFlags(extra ...string) []cli.Flag {
+	formats := append([]string{"text", "json"}, extra...)
+	usage := "Output format: " + strings.Join(formats[:len(formats)-1], ", ") + " or " + formats[len(formats)-1]
+	return []cli.Flag{&cli.StringFlag{Name: "format", Value: "text", Usage: usage}, &cli.StringFlag{Name: "schema-version", Value: output.SchemaVersion, Usage: "JSON schema version"}}
 }
 func commandStore(c *cli.Command) *catalog.Store {
 	ttl := c.Duration("cache-ttl")
@@ -37,12 +43,14 @@ func commandStore(c *cli.Command) *catalog.Store {
 	}
 	return catalog.NewStore(c.String("cache-dir"), ttl)
 }
-func checkFormat(c *cli.Command, csv bool) error {
+
+// checkFormat accepts text, json and the command's extra formats.
+func checkFormat(c *cli.Command, extra ...string) error {
 	format := c.String("format")
 	if format == "" {
 		format = "text"
 	}
-	if format != "text" && format != "json" && !(csv && format == "csv") {
+	if format != "text" && format != "json" && !slices.Contains(extra, format) {
 		return fmt.Errorf("unsupported output format %q", format)
 	}
 	if format == "json" {
@@ -155,6 +163,17 @@ func emitResult(c *cli.Command, kind string, data any, p output.Provenance, warn
 	_, err = fmt.Fprintln(c.Writer, string(b))
 	return err
 }
+
+// writeCalendar writes a complete iCalendar file to stdout, or nothing on failure.
+func writeCalendar(c *cli.Command, calendar ical.Calendar) error {
+	b, err := calendar.Bytes()
+	if err != nil {
+		return err
+	}
+	_, err = c.Writer.Write(b)
+	return err
+}
+
 func printWarnings(c *cli.Command, warnings []output.Warning) {
 	for _, w := range warnings {
 		fmt.Fprintln(c.ErrWriter, w.Message)

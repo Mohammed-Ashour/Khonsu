@@ -14,12 +14,12 @@ import (
 
 func init() { RootCmd.Commands = append(RootCmd.Commands, newReportCommand()) }
 func newReportCommand() *cli.Command {
-	flags := append(sourceFlags(), machineFlags()...)
+	flags := append(sourceFlags(), machineFlags("csv")...)
 	flags = append(flags, &cli.StringFlag{Name: "time", Usage: "Evaluation time in RFC3339 (default: now)"})
 	return &cli.Command{Name: "report", Usage: "Generate a satellite report", ArgsUsage: "[NORAD-ID]", Flags: flags, Action: generateSatelliteReport}
 }
 func generateSatelliteReport(ctx context.Context, c *cli.Command) error {
-	if err := checkFormat(c, true); err != nil {
+	if err := checkFormat(c, "csv"); err != nil {
 		return commandError(c, err)
 	}
 	instant, err := evaluationTime(c, false)

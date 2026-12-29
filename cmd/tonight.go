@@ -9,7 +9,6 @@ import (
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
 	"github.com/Mohammed-Ashour/khonsu/internal/orbit"
 	"github.com/Mohammed-Ashour/khonsu/internal/output"
-	"github.com/Mohammed-Ashour/khonsu/pkg/tui"
 	"github.com/urfave/cli/v3"
 )
 
@@ -21,7 +20,7 @@ func init() { RootCmd.Commands = append(RootCmd.Commands, newTonightCommand()) }
 
 func newTonightCommand() *cli.Command {
 	defaults := orbit.DefaultVisibility()
-	flags := append(sourceFlags(), machineFlags()...)
+	flags := append(sourceFlags(), machineFlags("ics")...)
 	flags = append(flags,
 		&cli.StringFlag{Name: "time", Usage: "Search from this RFC3339 time (default: now)"},
 		&cli.FloatFlag{Name: "lat", Usage: "Observer latitude in degrees (default: TUI settings)"},
@@ -41,40 +40,15 @@ func newTonightCommand() *cli.Command {
 	}
 }
 
-// tonightObserver prefers flags, then settings. The all-zero default observer
-// counts as unset, because it would otherwise give confident answers for the wrong place.
-func tonightObserver(c *cli.Command) (orbit.Observer, error) {
-	if c.IsSet("lat") != c.IsSet("lon") {
-		return orbit.Observer{}, fmt.Errorf("provide both --lat and --lon")
-	}
-	var obs orbit.Observer
-	if c.IsSet("lat") {
-		obs = orbit.Observer{Lat: c.Float("lat"), Lon: c.Float("lon"), Alt: c.Float("alt")}
-	} else {
-		settings, err := tui.LoadSettings()
-		if err != nil {
-			return orbit.Observer{}, fmt.Errorf("read observer settings: %w", err)
-		}
-		obs = settings.Observer
-		if obs.Lat == 0 && obs.Lon == 0 {
-			return orbit.Observer{}, fmt.Errorf("no observer location: use --lat and --lon, or set it with khonsu tui --screen Settings")
-		}
-		if c.IsSet("alt") {
-			obs.Alt = c.Float("alt")
-		}
-	}
-	return obs, obs.Validate()
-}
-
 func planTonight(ctx context.Context, c *cli.Command) error {
-	if err := checkFormat(c, false); err != nil {
+	if err := checkFormat(c, "ics"); err != nil {
 		return commandError(c, err)
 	}
 	from, err := evaluationTime(c, false)
 	if err != nil {
 		return commandError(c, err)
 	}
-	obs, err := tonightObserver(c)
+	obs, err := savedObserver(c)
 	if err != nil {
 		return commandError(c, err)
 	}
@@ -97,8 +71,12 @@ func planTonight(ctx context.Context, c *cli.Command) error {
 	}
 	darkWindow, passes := plan.Window, plan.Passes
 	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."})
-	if c.String("format") == "json" {
+	switch c.String("format") {
+	case "json":
 		return emitResult(c, "tonight", output.TonightV1(record.Name, record.CatalogID, obs, darkWindow, criteria, passes), provenance, warnings)
+	case "ics":
+		printWarnings(c, warnings)
+		return writeCalendar(c, output.TonightCalendar(record.Name, record.CatalogID, passes, time.Now()))
 	}
 	printWarnings(c, warnings)
 	location := time.Local

@@ -100,6 +100,29 @@ func parseTLENumber(label, value, noradID string) (float64, error) {
 	return parsed, nil
 }
 
+// TLEChecksum returns the modulo-10 checksum of a TLE line's first 68 columns:
+// digits count their value, minus signs count one, and everything else zero.
+func TLEChecksum(line string) int {
+	sum := 0
+	for i := 0; i < 68 && i < len(line); i++ {
+		switch c := line[i]; {
+		case c >= '0' && c <= '9':
+			sum += int(c - '0')
+		case c == '-':
+			sum++
+		}
+	}
+	return sum % 10
+}
+
+func validateChecksum(line string, number int, noradID string) error {
+	c := line[68]
+	if c < '0' || c > '9' || int(c-'0') != TLEChecksum(line) {
+		return fmt.Errorf("checksum mismatch in TLE line %d for NORAD ID %s", number, noradID)
+	}
+	return nil
+}
+
 // ValidateTLELine1 checks the fixed-width identity, epoch and numeric fields.
 func ValidateTLELine1(line1 string) error {
 	if len(line1) < 69 || !strings.HasPrefix(line1, "1 ") {
@@ -109,6 +132,9 @@ func ValidateTLELine1(line1 string) error {
 		return fmt.Errorf("invalid NORAD ID in TLE line 1")
 	}
 	noradID := strings.TrimSpace(line1[2:7])
+	if err := validateChecksum(line1, 1, noradID); err != nil {
+		return err
+	}
 	for _, field := range [][2]int{{33, 43}, {44, 52}, {53, 61}} {
 		value := strings.TrimSpace(line1[field[0]:field[1]])
 		if len(value) > 0 && len(value) < 3 {
@@ -176,6 +202,9 @@ func ValidateTLELine2(line2 string) error {
 		return fmt.Errorf("invalid NORAD ID in TLE line 2")
 	}
 	noradID := strings.TrimSpace(line2[2:7])
+	if err := validateChecksum(line2, 2, noradID); err != nil {
+		return err
+	}
 	parse := func(label, value string) (float64, error) { return parseTLENumber(label, value, noradID) }
 	for _, field := range []struct{ label, value string }{
 		{"inclination", strings.Replace(line2[8:16], " ", "", 2)},

@@ -2,6 +2,7 @@ package tle
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	upstream "github.com/Mohammed-Ashour/go-satellite-v2/pkg/tle"
@@ -82,6 +83,10 @@ func adapt(parsed upstream.TLE) TLE {
 }
 
 func ParseTLE(line1, line2, name string) (TLE, error) {
+	// A swapped or foreign line would otherwise parse into the wrong fields.
+	if !strings.HasPrefix(line1, "1 ") || !strings.HasPrefix(line2, "2 ") {
+		return TLE{}, fmt.Errorf("invalid TLE data: lines must start with \"1 \" and \"2 \"")
+	}
 	parsed, err := guardParser(func() (upstream.TLE, error) { return upstream.ParseTLE(line1, line2, name) })
 	if err != nil {
 		return TLE{}, err

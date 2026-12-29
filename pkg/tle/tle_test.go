@@ -120,7 +120,7 @@ func TestInvalidTLE(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseTLE("TEST", tt.line1, tt.line2)
+			_, err := ParseTLE(tt.line1, tt.line2, "TEST")
 			if (err != nil) != tt.wantErr {
 				t.Errorf("ParseTLE() error = %v, wantErr %v", err, tt.wantErr)
 			}

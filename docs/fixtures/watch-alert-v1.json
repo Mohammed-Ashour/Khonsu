@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "kind": "watch_alert",
+  "data": {
+    "name": "ISS (ZARYA)",
+    "catalog_id": "25544",
+    "summary": "ISS visible · look W",
+    "alert_at": "2026-10-24T05:14:00Z",
+    "lead_seconds": 600,
+    "starts_in_seconds": 526,
+    "minimum_elevation_deg": 10,
+    "maximum_sun_elevation_deg": -6,
+    "pass": {
+      "start": {
+        "at": "2026-10-24T05:22:46Z",
+        "azimuth_deg": 273.6778195123954,
+        "elevation_deg": 23.019504764576762
+      },
+      "peak": {
+        "at": "2026-10-24T05:24:46Z",
+        "azimuth_deg": 7.167756473402562,
+        "elevation_deg": 85.44868359382812
+      },
+      "end": {
+        "at": "2026-10-24T05:28:06Z",
+        "azimuth_deg": 91.22096227249153,
+        "elevation_deg": 10.506399108626654
+      },
+      "ends_in_shadow": false
+    }
+  },
+  "provenance": {
+    "source": "file",
+    "source_format": "tle",
+    "element_epoch": "2026-10-24T05:01:11.149248Z",
+    "fetched_at": null,
+    "cache_status": "none"
+  },
+  "warnings": []
+}

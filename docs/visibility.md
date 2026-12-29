@@ -7,7 +7,7 @@ khonsu tonight --lat 51.48 --lon 0
 khonsu tonight 48274 --min-elevation 20 --max-sun-elevation -12 --format json
 ```
 
-Without an ID, it checks the ISS (25544). Without `--lat` and `--lon`, it uses the observer saved in the TUI's Settings. An observer at exactly 0°, 0° counts as unset, because that is the default.
+Without an ID, it checks the ISS (25544). Without `--lat` and `--lon`, it uses the observer saved by `khonsu setup` or the TUI's Settings, as `khonsu passes` and `khonsu watch` do. An observer at exactly 0°, 0° counts as unset, because that is the default.
 
 ## Criteria
 
