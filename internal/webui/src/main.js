@@ -1171,7 +1171,7 @@ function compass(azimuth) {
   return svg;
 }
 
-// Planning a sighting: "Add to calendar" and "Remind me 10 min before" for one viewing window.
+// Planning a sighting: "Add to calendar" and "Remind me" (10 minutes before) for one viewing window.
 // Both stay in the browser. The calendar file and the reminder hold no location.
 function windowEvent(entry, visible) {
   return eventFromWindow(visible, { norad: entry.id, name: entry.name });
@@ -1198,13 +1198,13 @@ function windowActions(entry, visible, place) {
   if (start - Date.now() > 60000) {
     const id = reminderId(entry.id, start);
     const set = reminders.has(id);
-    const remind = element('button', `btn btn-sm${set ? ' is-set' : ''}`, set ? 'Reminder set · Cancel' : 'Remind me 10 min before');
+    const remind = element('button', `btn btn-sm${set ? ' is-set' : ''}`, set ? 'Cancel reminder' : 'Remind me');
     remind.type = 'button';
     remind.dataset.focus = `${place}-remind`;
     remind.prepend(icon(set ? 'bell-on' : 'bell'));
     remind.addEventListener('click', () => toggleReminder(entry, visible));
     actions.append(remind);
-    note.textContent = set ? reminderNote(start) : 'Reminders work only while this tab is open.';
+    note.textContent = set ? reminderNote(start) : 'Reminds you 10 minutes before, while this tab is open.';
   }
   return note.textContent ? [actions, note] : [actions];
 }

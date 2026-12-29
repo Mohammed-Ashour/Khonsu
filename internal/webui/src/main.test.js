@@ -611,8 +611,8 @@ test('a viewing window offers a calendar file and a reminder that toggles', asyn
   assert.equal(actions.className, 'headline-actions');
   const [calendar, remind] = actions.children;
   assert.equal(calendar.textContent, 'Add to calendar');
-  assert.equal(remind.textContent, 'Remind me 10 min before');
-  assert.equal(note.textContent, 'Reminders work only while this tab is open.');
+  assert.equal(remind.textContent, 'Remind me');
+  assert.equal(note.textContent, 'Reminds you 10 minutes before, while this tab is open.');
   calendar.listeners.click();
   assert.deepEqual(downloads[0][0], { norad: '25544', name: 'ISS', start });
   assert.match(announced[0], /calendar file/);
@@ -623,7 +623,7 @@ test('a viewing window offers a calendar file and a reminder that toggles', asyn
   assert.deepEqual(JSON.parse(JSON.stringify(added)), [{ norad: '25544', name: 'ISS', start, look: 'southwest' }]);
   const [again, setNote] = app.windowActions(entry, visible, 'pass');
   assert.equal(again.className, 'pass-actions');
-  assert.equal(again.children[1].textContent, 'Reminder set · Cancel');
+  assert.equal(again.children[1].textContent, 'Cancel reminder');
   assert.match(setNote.textContent, /Keep this tab open.*in this page.*notifications are off/);
   await again.children[1].listeners.click();
   assert.equal(held.size, 0);
