@@ -1,6 +1,6 @@
 # GP JSON elements
 
-Khonsu requests `FORMAT=JSON` for live CLI, TUI, HTTP and orbit-export workflows. Catalog IDs stay decimal strings throughout parsing, propagation and output, with one to nine digits. Local input detects legacy TLE or GP JSON without relying on the filename.
+Khonsu requests `FORMAT=JSON` for live CLI, TUI, HTTP and orbit-export workflows. Catalog IDs stay decimal strings throughout parsing, propagation and output, with one to nine digits. Local input detects legacy TLE or GP JSON without relying on the filename. TLE input must have valid line prefixes, matching catalog IDs and a correct modulo-10 checksum on both lines; two-digit epoch years 57 to 99 mean 1957 to 1999. The exported `pkg/tle` parsers keep their legacy acceptance except that they now reject lines that do not start with `1 ` and `2 `.
 
 ```bash
 khonsu predict --file satellite.json --time 2026-10-24T05:01:11Z --format json
