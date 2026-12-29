@@ -1842,7 +1842,11 @@ function setSearchOpen(open) {
 function wireSearch() {
   const input = byId('filter-input');
   const search = byId('search');
-  input.addEventListener('focus', () => setSearchOpen(true));
+  // Returning focus to the field after closing must not reopen it.
+  let returning = false;
+  input.addEventListener('focus', () => {
+    if (!returning) setSearchOpen(true);
+  });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && input.value.trim() && !state.isSearchResult) {
       // Enter adds the only match, or searches every category when the chosen one has none.
@@ -1858,7 +1862,9 @@ function wireSearch() {
     if (event.key !== 'Escape' || event.defaultPrevented || byId('search-popover').hidden || document.querySelector('dialog[open]')) return;
     event.preventDefault();
     setSearchOpen(false);
+    returning = true;
     input.focus();
+    returning = false;
   });
 }
 
