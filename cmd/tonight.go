@@ -9,7 +9,6 @@ import (
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
 	"github.com/Mohammed-Ashour/khonsu/internal/orbit"
 	"github.com/Mohammed-Ashour/khonsu/internal/output"
-	"github.com/Mohammed-Ashour/khonsu/pkg/tui"
 	"github.com/urfave/cli/v3"
 )
 
@@ -39,31 +38,6 @@ func newTonightCommand() *cli.Command {
 		Flags:       flags,
 		Action:      planTonight,
 	}
-}
-
-// savedObserver prefers flags, then settings. The all-zero default observer
-// counts as unset, because it would otherwise give confident answers for the wrong place.
-func savedObserver(c *cli.Command) (orbit.Observer, error) {
-	if c.IsSet("lat") != c.IsSet("lon") {
-		return orbit.Observer{}, fmt.Errorf("provide both --lat and --lon")
-	}
-	var obs orbit.Observer
-	if c.IsSet("lat") {
-		obs = orbit.Observer{Lat: c.Float("lat"), Lon: c.Float("lon"), Alt: c.Float("alt")}
-	} else {
-		settings, err := tui.LoadSettings()
-		if err != nil {
-			return orbit.Observer{}, fmt.Errorf("read observer settings: %w", err)
-		}
-		obs = settings.Observer
-		if obs.Lat == 0 && obs.Lon == 0 {
-			return orbit.Observer{}, fmt.Errorf("no observer location: use --lat and --lon, or set it with khonsu tui --screen Settings")
-		}
-		if c.IsSet("alt") {
-			obs.Alt = c.Float("alt")
-		}
-	}
-	return obs, obs.Validate()
 }
 
 func planTonight(ctx context.Context, c *cli.Command) error {

@@ -83,6 +83,20 @@ func LoadSettings() (Settings, error) {
 	return settings, nil
 }
 
+// SavedObserver returns the observer saved by khonsu setup or the TUI. It
+// reports false when none is set: the all-zero default counts as unset.
+func SavedObserver() (Observer, bool, error) {
+	settings, err := LoadSettings()
+	if err != nil {
+		return Observer{}, false, err
+	}
+	obs := settings.Observer
+	if obs.Lat == 0 && obs.Lon == 0 {
+		return Observer{}, false, nil
+	}
+	return obs, true, nil
+}
+
 func SaveSettings(settings Settings) error {
 	if err := settings.Validate(); err != nil {
 		return err
