@@ -1,0 +1,13 @@
+{
+  "description": "Calendar event UIDs shared by the Go encoder (internal/output) and the web app (internal/webui/src/ics.js). Each case gives a catalog ID, the event kind and the time of the pass's highest point; both sides must produce exactly uid. The highest point is rounded to the nearest 30 minutes, with halfway times rounded up.",
+  "cases": [
+    { "catalog_id": "25544", "kind": "visible", "highest_at": "2026-10-24T05:24:46Z", "uid": "25544-20261024T0530Z-visible@khonsu" },
+    { "catalog_id": "25544", "kind": "pass", "highest_at": "2026-10-24T05:24:46Z", "uid": "25544-20261024T0530Z-pass@khonsu" },
+    { "catalog_id": "25544", "kind": "visible", "highest_at": "2026-12-29T19:17:30Z", "uid": "25544-20261229T1930Z-visible@khonsu" },
+    { "catalog_id": "48274", "kind": "visible", "highest_at": "2026-12-29T19:14:59Z", "uid": "48274-20261229T1900Z-visible@khonsu" },
+    { "catalog_id": "48274", "kind": "visible", "highest_at": "2026-12-29T19:15:00Z", "uid": "48274-20261229T1930Z-visible@khonsu" },
+    { "catalog_id": "20580", "kind": "visible", "highest_at": "2026-12-31T23:45:00Z", "uid": "20580-20270101T0000Z-visible@khonsu" },
+    { "catalog_id": "20580", "kind": "visible", "highest_at": "2026-06-01T02:44:59.999Z", "uid": "20580-20260601T0230Z-visible@khonsu" },
+    { "catalog_id": "20580", "kind": "visible", "highest_at": "2026-06-01T04:14:05+02:00", "uid": "20580-20260601T0200Z-visible@khonsu" }
+  ]
+}

@@ -2,6 +2,7 @@ package output
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -119,6 +120,38 @@ func TestShortNameAndFilename(t *testing.T) {
 	}
 	if got := ICSFilename("25544", "tonight", at("2026-10-24T23:30:00-02:00")); got != "khonsu-25544-tonight-20261025.ics" {
 		t.Errorf("filename = %s", got)
+	}
+}
+
+// The web app reads the same cases in ics.test.js, so both build one UID per pass.
+func TestEventUIDMatchesSharedFixture(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "fixtures", "calendar-uids.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			CatalogID string    `json:"catalog_id"`
+			Kind      string    `json:"kind"`
+			HighestAt time.Time `json:"highest_at"`
+			UID       string    `json:"uid"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, tc := range fixture.Cases {
+		if got := EventUID(tc.CatalogID, tc.Kind, tc.HighestAt); got != tc.UID {
+			t.Errorf("EventUID(%s, %s, %s) = %s, want %s", tc.CatalogID, tc.Kind, tc.HighestAt.Format(time.RFC3339Nano), got, tc.UID)
+		}
+	}
+	// The encoders use the same function.
+	window := orbit.VisiblePass{Start: orbit.LookPoint{Time: at("2026-10-24T05:20:40Z")}, Peak: orbit.LookPoint{Time: at("2026-10-24T05:24:46Z")}, End: orbit.LookPoint{Time: at("2026-10-24T05:27:10Z")}}
+	if got := TonightCalendar("ISS", "25544", []orbit.VisiblePass{window}, time.Time{}).Events[0].UID; got != fixture.Cases[0].UID {
+		t.Errorf("TonightCalendar UID = %s, want %s", got, fixture.Cases[0].UID)
 	}
 }
 

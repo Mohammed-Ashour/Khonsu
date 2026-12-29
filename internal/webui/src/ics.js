@@ -1,6 +1,7 @@
 // Calendar files (RFC 5545) for a viewing window, built in the browser. Nothing is sent
 // anywhere: the file is handed to the user as a download. The observer's coordinates are
 // deliberately left out, so a shared or synced calendar never learns where they live.
+import { brightnessSentence } from './brightness.js';
 import { compassWord } from './logic.js';
 
 export const ICS_CAVEAT = 'Brightness, weather and obstructions may prevent a sighting.';
@@ -46,9 +47,18 @@ export function foldLine(line) {
   return parts.join('\r\n ');
 }
 
-// A stable UID, so adding the same window twice updates one event instead of making two.
-export function eventUid(norad, start) {
-  return `${String(norad).replace(/[^0-9A-Za-z]/g, '')}-${icsTime(start)}@khonsu`;
+// Calendar UIDs group estimates of one pass: the highest point is rounded to 30 minutes, so
+// a refresh that moves times by seconds keeps the UID. Passes of one satellite over one
+// place are about 90 minutes apart, so two never share a bucket.
+const UID_BUCKET_MS = 30 * 60 * 1000;
+
+// The same UID the Go encoder writes (internal/output EventUID), for example
+// 25544-20261024T0530Z-visible@khonsu, so the same window added from the CLI, the server's
+// .ics and this page is one event, not two. Halfway times round up, as Go's time.Round
+// does. docs/fixtures/calendar-uids.json holds the cases both sides test.
+export function eventUid(norad, highestAt, kind = 'visible') {
+  const rounded = Math.round(new Date(highestAt).getTime() / UID_BUCKET_MS) * UID_BUCKET_MS;
+  return `${String(norad).replace(/[^0-9A-Za-z]/g, '')}-${icsTime(rounded).slice(0, 13)}Z-${kind}@khonsu`;
 }
 
 // The viewing window from a tonight answer: { start, peak, end } look points.
@@ -61,6 +71,7 @@ export function eventFromWindow(window, { norad, name }) {
     startAzimuth: window.start.azimuth_deg,
     peak: { at: Date.parse(window.peak.at), elevation: window.peak.elevation_deg, azimuth: window.peak.azimuth_deg },
     endAzimuth: window.end.azimuth_deg,
+    brightness: window.brightness ?? null,
   };
 }
 
@@ -77,6 +88,7 @@ export function eventDescription(event, formatTime) {
     `Appears ${formatTime(event.start)} in the ${compassWord(event.startAzimuth)}.`,
     `Highest ${Math.round(event.peak.elevation)}° in the ${compassWord(event.peak.azimuth)} at ${formatTime(event.peak.at)}.`,
     `Fades ${formatTime(event.end)} in the ${compassWord(event.endAzimuth)}.`,
+    brightnessSentence(event.brightness),
     ICS_CAVEAT,
     'From Khonsu.',
   ].join('\n');
@@ -93,7 +105,7 @@ export function buildIcs(event, { now = Date.now(), formatTime = utcClock } = {}
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    `UID:${eventUid(event.norad, event.start)}`,
+    `UID:${eventUid(event.norad, event.peak.at)}`,
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(event.start)}`,
     `DTEND:${icsTime(Math.max(event.end, event.start + 60000))}`,

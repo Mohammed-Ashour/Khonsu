@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildIcs, downloadIcs, escapeText, eventDescription, eventFromWindow, eventSummary, eventUid, foldLine, icsFileName, icsTime } from './ics.js';
 
@@ -43,11 +44,24 @@ test('long lines fold at 75 octets without splitting a character', () => {
   assert.equal(foldLine('SHORT:1'), 'SHORT:1');
 });
 
-test('the UID is stable for a satellite and start, and differs between windows', () => {
-  assert.equal(eventUid('25544', event.start), '25544-20261229T191405Z@khonsu');
-  assert.equal(eventUid('25544', event.start), eventUid(25544, Date.parse(window.start.at)));
-  assert.notEqual(eventUid('25544', event.start), eventUid('25544', event.start + 60000));
-  assert.notEqual(eventUid('25544', event.start), eventUid('20580', event.start));
+test('the UID is the Go encoder\'s: catalog ID, highest point to 30 minutes, kind', () => {
+  assert.equal(eventUid('25544', event.peak.at), '25544-20261229T1930Z-visible@khonsu');
+  assert.equal(eventUid('25544', event.peak.at), eventUid(25544, window.peak.at));
+  // A refresh that moves the pass by seconds keeps the UID; the next orbit does not.
+  assert.equal(eventUid('25544', event.peak.at + 20000), eventUid('25544', event.peak.at - 20000));
+  assert.notEqual(eventUid('25544', event.peak.at), eventUid('25544', event.peak.at + 95 * 60000));
+  assert.notEqual(eventUid('25544', event.peak.at), eventUid('20580', event.peak.at));
+  assert.equal(eventUid('25544', event.peak.at, 'pass'), '25544-20261229T1930Z-pass@khonsu');
+});
+
+// The Go tests read the same file (internal/output TestEventUIDMatchesSharedFixture).
+test('the UID matches the shared fixture the Go encoder is tested against', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../../docs/fixtures/calendar-uids.json', import.meta.url), 'utf8'));
+  assert.ok(fixture.cases.length > 0);
+  for (const { catalog_id: norad, kind, highest_at: highestAt, uid } of fixture.cases) {
+    assert.equal(eventUid(norad, highestAt, kind), uid, `${norad} ${kind} ${highestAt}`);
+    assert.equal(eventUid(norad, Date.parse(highestAt), kind), uid);
+  }
 });
 
 test('the summary names the satellite and the direction to look', () => {
@@ -61,6 +75,13 @@ test('the description says when it appears, peaks and fades, with the caveat', (
   assert.match(text, /Highest 47° in the south at 19:17\./);
   assert.match(text, /Fades 19:20 in the east\./);
   assert.match(text, /Brightness, weather and obstructions may prevent a sighting/);
+  assert.match(text, /Brightness: unknown \(no published standard magnitude for this object\)\./);
+});
+
+test('the description carries the brightness estimate when the server sent one', () => {
+  const bright = eventFromWindow({ ...window, brightness: { magnitude: -3.84, label: 'very bright' } }, { norad: '25544', name: 'ISS' });
+  const text = eventDescription(bright, (time) => new Date(time).toISOString().slice(11, 16));
+  assert.match(text, /\nBrightness: very bright, magnitude −3\.8 at its highest \(estimate\)\.\n/);
 });
 
 test('a calendar file has one event with an alarm 10 minutes before, in CRLF lines', () => {
@@ -73,7 +94,7 @@ test('a calendar file has one event with an alarm 10 minutes before, in CRLF lin
   assert.equal(lines.at(-2), 'END:VCALENDAR');
   assert.deepEqual(property(ics, 'VERSION'), ['2.0']);
   assert.deepEqual(property(ics, 'PRODID'), ['-//Khonsu//Khonsu web app//EN']);
-  assert.deepEqual(property(ics, 'UID'), ['25544-20261229T191405Z@khonsu']);
+  assert.deepEqual(property(ics, 'UID'), ['25544-20261229T1930Z-visible@khonsu']);
   assert.deepEqual(property(ics, 'DTSTAMP'), ['20261228T100000Z']);
   assert.deepEqual(property(ics, 'DTSTART'), ['20261229T191405Z']);
   assert.deepEqual(property(ics, 'DTEND'), ['20261229T192010Z']);
@@ -83,7 +104,7 @@ test('a calendar file has one event with an alarm 10 minutes before, in CRLF lin
   assert.ok(lines.indexOf('BEGIN:VALARM') > lines.indexOf('BEGIN:VEVENT') && lines.indexOf('END:VALARM') < lines.indexOf('END:VEVENT'));
   assert.ok(lines.includes('ACTION:DISPLAY'));
   const [description] = property(ics, 'DESCRIPTION');
-  assert.match(description, /Appears 19:14 UTC in the southwest\.\\nHighest 47° in the south at 19:17 UTC\.\\nFades 19:20 UTC in the east\.\\nBrightness\\, weather and obstructions may prevent a sighting\./);
+  assert.match(description, /Appears 19:14 UTC in the southwest\.\\nHighest 47° in the south at 19:17 UTC\.\\nFades 19:20 UTC in the east\.\\nBrightness: unknown \(no published standard magnitude for this object\)\.\\nBrightness\\, weather and obstructions may prevent a sighting\./);
 });
 
 test('the calendar file says nothing about where the observer is', () => {

@@ -90,7 +90,7 @@ func PassesCalendar(name, id string, passes []orbit.Pass, generated time.Time) i
 
 func event(id, kind string, peak, start, end time.Time, summary, description string, generated time.Time) ical.Event {
 	return ical.Event{
-		UID:         fmt.Sprintf("%s-%s-%s@khonsu", id, peak.UTC().Round(uidBucket).Format("20060102T1504Z"), kind),
+		UID:         EventUID(id, kind, peak),
 		Stamp:       generated.UTC().Truncate(time.Second),
 		Start:       start.UTC(),
 		End:         end.UTC(),
@@ -98,6 +98,15 @@ func event(id, kind string, peak, start, end time.Time, summary, description str
 		Description: description,
 		Alarm:       &ical.Alarm{Before: ICSAlarmLead, Description: summary},
 	}
+}
+
+// EventUID is the calendar UID of one pass: the catalog ID, the highest point
+// rounded to 30 minutes (halfway rounds up) and the kind, "visible" or "pass",
+// for example 25544-20261024T0530Z-visible@khonsu. The web app's ics.js builds
+// the same UID, so a window added from both is one event; the shared cases are
+// in docs/fixtures/calendar-uids.json.
+func EventUID(id, kind string, peak time.Time) string {
+	return fmt.Sprintf("%s-%s-%s@khonsu", id, peak.UTC().Round(uidBucket).Format("20060102T1504Z"), kind)
 }
 
 func identity(name, id string) string {
