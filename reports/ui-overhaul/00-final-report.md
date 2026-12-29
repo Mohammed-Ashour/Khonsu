@@ -111,7 +111,7 @@ Tasks after the overhaul: *see the ISS tonight* takes **2 actions** (set your lo
 ### Known gaps and risks
 - The phone layout was checked in Chromium emulation only, not on a real device or outdoors at night.
 - The "Updating orbit data…" state has unit tests only. A stale-data cold start couldn't be reproduced live.
-- The README screenshots and GIFs (`assets/web-*.jpg`, `web-demo.gif`) now show the old UI and need to be re-recorded.
+- The README screenshots and GIFs (`assets/web-*.jpg`, `web-demo.gif`) now show the old UI and need to be re-recorded. (Done since; see section 8.)
 - THIRD_PARTY_NOTICES was edited by hand for the font. Regenerating it with the local Go version would also change an unrelated stdlib line.
 - I picked a stacked phone layout over a draggable bottom sheet, because it's simpler and keeps the globe visible during lessons. A true three-position sheet is still a possible P1.
 
@@ -228,6 +228,7 @@ Merged on `feat/ui-overhaul`:
 | N6 Packaging and shared location | Dockerfile (18.5 MB, runs as non-root). The web app now uses the `khonsu setup` location when the browser has none saved; `/api/v1/settings` gives it out only when the server listens on loopback. Homebrew and Scoop are already configured, but the tap and bucket repositories and the `TAP_GITHUB_TOKEN` secret still have to be created. |
 | UI P1 | Offline place-name search (GeoNames CC BY 4.0, 15,901 places, 295 KB gzipped, loaded the first time the field is focused), red night mode (offered once after dusk) and keyboard shortcuts. |
 | Place search: other names | The place search also matches 16,844 other Latin-script names from GeoNames alternateNamesV2 ("München", "Wien", "Moskva", "Al Qāhirah"). It keeps up to six per place, fewer below 500,000 people, preferring the country's own languages, romanizations and names many languages share. A result found this way shows the matched name first ("München", then "Munich, Bavaria, Germany"). Names in other scripts, codes and historic names are left out. The list is now 913 KB, 400 KB gzipped. |
+| README assets | `web-demo.gif`/`.mp4` and the six `web-*.jpg` stills were re-recorded in the new UI from Greenwich, London, with Playwright and software WebGL. The tour plays at twice real speed because the textured globe renders at about 6 frames a second in software. The README text now uses the new labels (Passes, Orbit, Instruments, *Visible*, Earth, *Search all categories*). |
 
 Verification: 297/297 web tests pass, all 32 Go packages pass, `dist/` matches the source, the fixtures validate against the schema, and the regenerated notices match apart from the Go stdlib copyright lines that depend on the local Go version.
 
@@ -235,6 +236,5 @@ Follow-ups:
 - The hero's two action buttons stack vertically; put them on one row.
 - Night mode tints the globe with a CSS filter, not real red globe colours.
 - Real-device and outdoor testing.
-- Re-record the README assets.
 - Create the Homebrew tap and the Scoop bucket.
 - Next items: the public demo, the PWA and Starlink trains.
