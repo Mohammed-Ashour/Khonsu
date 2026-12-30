@@ -3,6 +3,7 @@ package output
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/Mohammed-Ashour/khonsu/internal/orbit"
@@ -92,6 +93,10 @@ type PassRecord struct {
 	StartAzimuthDeg     float64    `json:"start_azimuth_deg"`
 	MaximumAzimuthDeg   float64    `json:"maximum_azimuth_deg"`
 	EndAzimuthDeg       float64    `json:"end_azimuth_deg"`
+	// Brightness is additive to schema 1.0. It is present only for objects
+	// with a curated standard magnitude whose highest point is sunlit in a
+	// dark sky.
+	Brightness *BrightnessRecord `json:"brightness,omitempty"`
 }
 
 type PassPlanRecord struct {
@@ -104,10 +109,12 @@ type PassPlanRecord struct {
 	Passes              []PassRecord   `json:"passes"`
 }
 
-func PassPlanV1(id string, obs orbit.Observer, start time.Time, duration, step time.Duration, passes []orbit.Pass) PassPlanRecord {
-	result := PassPlanRecord{CatalogID: id, Observer: ObserverRecord{obs.Lat, obs.Lon, obs.Alt}, WindowStart: start.UTC(), WindowEnd: start.Add(duration).UTC(), SampleStepSeconds: step.Seconds(), Passes: []PassRecord{}}
+// PassPlanV1 builds the transport record. minElevationDeg is the elevation
+// mask the passes were planned with: rise and set are crossings of it.
+func PassPlanV1(id string, obs orbit.Observer, start time.Time, duration, step time.Duration, minElevationDeg float64, passes []orbit.Pass) PassPlanRecord {
+	result := PassPlanRecord{CatalogID: id, Observer: ObserverRecord{obs.Lat, obs.Lon, obs.Alt}, WindowStart: start.UTC(), WindowEnd: start.Add(duration).UTC(), MinimumElevationDeg: minElevationDeg, SampleStepSeconds: step.Seconds(), Passes: []PassRecord{}}
 	for _, p := range passes {
-		record := PassRecord{Start: p.Start.UTC(), End: p.End.UTC(), MaximumAt: p.MaxTime.UTC(), MaximumElevationDeg: p.MaxElevationDeg, StartClipped: p.StartClipped, EndClipped: p.EndClipped, StartAzimuthDeg: p.StartAzimuthDeg, MaximumAzimuthDeg: p.MaxAzimuthDeg, EndAzimuthDeg: p.EndAzimuthDeg}
+		record := PassRecord{Start: p.Start.UTC(), End: p.End.UTC(), MaximumAt: p.MaxTime.UTC(), MaximumElevationDeg: p.MaxElevationDeg, StartClipped: p.StartClipped, EndClipped: p.EndClipped, StartAzimuthDeg: p.StartAzimuthDeg, MaximumAzimuthDeg: p.MaxAzimuthDeg, EndAzimuthDeg: p.EndAzimuthDeg, Brightness: BrightnessV1(p.Brightness)}
 		if !p.StartClipped {
 			t := record.Start
 			record.RiseAt = &t
@@ -147,6 +154,69 @@ type VisiblePassRecord struct {
 	Peak         LookPointRecord `json:"peak"`
 	End          LookPointRecord `json:"end"`
 	EndsInShadow bool            `json:"ends_in_shadow"`
+	// Brightness is additive to schema 1.0. It is present only for objects
+	// with a curated standard magnitude.
+	Brightness *BrightnessRecord `json:"brightness,omitempty"`
+}
+
+// BrightnessRecord is an estimated apparent visual magnitude. Lower is
+// brighter. Magnitudes are rounded to 0.1, because the model is no better.
+type BrightnessRecord struct {
+	// Basis is always "estimate".
+	Basis string `json:"basis"`
+	// Magnitude and Label describe the highest point, at At.
+	Magnitude     float64   `json:"magnitude"`
+	Label         string    `json:"label"`
+	At            time.Time `json:"at"`
+	RangeKm       float64   `json:"range_km"`
+	PhaseAngleDeg float64   `json:"phase_angle_deg"`
+	// BrightestMagnitude is the brightest sampled point, at BrightestAt.
+	BrightestMagnitude float64   `json:"brightest_magnitude"`
+	BrightestAt        time.Time `json:"brightest_at"`
+	// StandardMagnitude is at 1000 km and 50% illuminated, from Source.
+	StandardMagnitude float64 `json:"standard_magnitude"`
+	Source            string  `json:"source"`
+	SourceURL         string  `json:"source_url"`
+}
+
+// roundTo rounds to a unit such as 0.1. Dividing by the whole-number scale,
+// not multiplying by the unit, gives the nearest float to the decimal.
+func roundTo(value, unit float64) float64 {
+	scale := math.Round(1 / unit)
+	rounded := math.Round(value*scale) / scale
+	if rounded == 0 {
+		return 0 // no negative zero
+	}
+	return rounded
+}
+
+// BrightnessV1 builds the transport record, or nil when brightness is unknown.
+func BrightnessV1(b *orbit.Brightness) *BrightnessRecord {
+	if b == nil {
+		return nil
+	}
+	magnitude := roundTo(b.Magnitude, 0.1)
+	return &BrightnessRecord{
+		Basis:              "estimate",
+		Magnitude:          magnitude,
+		Label:              orbit.BrightnessLabel(magnitude),
+		At:                 b.At.UTC(),
+		RangeKm:            math.Round(b.RangeKm),
+		PhaseAngleDeg:      roundTo(b.PhaseDeg, 0.1),
+		BrightestMagnitude: roundTo(b.BrightestMagnitude, 0.1),
+		BrightestAt:        b.BrightestAt.UTC(),
+		StandardMagnitude:  b.Standard.Magnitude,
+		Source:             b.Standard.Source,
+		SourceURL:          b.Standard.SourceURL,
+	}
+}
+
+// VisiblePassV1 builds the record for one viewing window.
+func VisiblePassV1(pass orbit.VisiblePass) VisiblePassRecord {
+	point := func(p orbit.LookPoint) LookPointRecord {
+		return LookPointRecord{p.Time.UTC(), p.AzimuthDeg, p.ElevationDeg}
+	}
+	return VisiblePassRecord{point(pass.Start), point(pass.Peak), point(pass.End), pass.EndsInShadow, BrightnessV1(pass.Brightness)}
 }
 
 // TonightRecord lists visible passes in the next dark window. The window fields
@@ -170,11 +240,8 @@ func TonightV1(name, id string, obs orbit.Observer, window *orbit.DarkWindow, cr
 		start, end := window.Start.UTC(), window.End.UTC()
 		record.DarkStart, record.DarkEnd, record.DarkEndClipped = &start, &end, window.Clipped
 	}
-	point := func(p orbit.LookPoint) LookPointRecord {
-		return LookPointRecord{p.Time.UTC(), p.AzimuthDeg, p.ElevationDeg}
-	}
 	for _, pass := range passes {
-		record.Passes = append(record.Passes, VisiblePassRecord{point(pass.Start), point(pass.Peak), point(pass.End), pass.EndsInShadow})
+		record.Passes = append(record.Passes, VisiblePassV1(pass))
 	}
 	return record
 }

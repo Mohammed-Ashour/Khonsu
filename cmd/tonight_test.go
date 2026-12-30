@@ -29,7 +29,7 @@ func TestTonightTextNamesVisiblePass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ISS (ZARYA) (25544)", "Dark sky: Sat 24 Oct", "visible for", "appears", "highest", "above"} {
+	for _, want := range []string{"ISS (ZARYA) (25544)", "Dark sky: Sat 24 Oct", "visible for", "appears", "highest", "above", "brightness: very bright, magnitude −", "(estimate)"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout missing %q:\n%s", want, stdout)
 		}

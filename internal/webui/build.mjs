@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFile, mkdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, rm } from 'node:fs/promises';
 
 // Everything in dist is embedded, so start empty to leave nothing stale behind.
 await rm('dist', { recursive: true, force: true });
@@ -18,3 +18,7 @@ await build({
 });
 await copyFile('src/index.html', 'dist/index.html');
 await copyFile('src/styles.css', 'dist/styles.css');
+// The offline place list for the location search (GeoNames, CC BY 4.0), fetched only on use.
+await copyFile('src/places.tsv', 'dist/places.tsv');
+// The bundled web font and its licence (SIL OFL 1.1).
+await cp('src/fonts', 'dist/fonts', { recursive: true });

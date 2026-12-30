@@ -196,7 +196,7 @@ export function createLearnHub({ api, element, panel, layers, imageryCatalog, sh
     const version = ++renderVersion;
     const selectedChapter = chapter;
     const header = element('div', 'learn-header');
-    const title = element('h2', 'eyebrow', 'Learn');
+    const title = element('h2', 'view-title', 'Learn');
     title.id = 'learn-title';
     title.tabIndex = -1;
     header.append(title, button('Close', 'text-button', () => {

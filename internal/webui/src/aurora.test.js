@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GEOMAGNETIC_NORTH, auroraBoundary, auroraRings, smallCircle } from './aurora.js';
+import { GEOMAGNETIC_NORTH, auroraBoundary, auroraChance, auroraRings, geomagneticLatitude, smallCircle } from './aurora.js';
 
 // Great-circle distance in degrees, independent of the formula under test.
 function haversineDeg(a, b) {
@@ -56,4 +56,15 @@ test('rings move toward the equator as Kp rises', () => {
   const reach = (kp) => Math.min(...auroraRings(kp)[0].map((point) => point.lat));
   assert.ok(reach(0) > reach(5));
   assert.ok(reach(5) > reach(9));
+});
+
+test('aurora chance reads the observer against the Kp oval', () => {
+  assert.ok(Math.abs(geomagneticLatitude(GEOMAGNETIC_NORTH.lat, GEOMAGNETIC_NORTH.lon) - 90) < 1e-9);
+  // Luxembourg sits near 50° geomagnetic latitude.
+  assert.equal(auroraChance(49.6, 6.1, 2.3), 'unlikely');
+  assert.equal(auroraChance(49.6, 6.1, 7), 'possible low on the horizon');
+  assert.equal(auroraChance(49.6, 6.1, 9), 'possible overhead');
+  assert.equal(auroraChance(69.6, 18.9, 2.3), 'possible overhead', 'Tromsø sits under the oval on a quiet night');
+  assert.equal(auroraChance(-45.9, 170.5, 8), 'possible low on the horizon', 'the south works the same way');
+  assert.equal(auroraChance(49.6, 6.1, null), null);
 });

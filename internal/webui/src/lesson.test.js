@@ -113,14 +113,16 @@ function setup({ views = true, lessons = LESSONS, select = () => true, seaLevel,
   return { player, card, list, log, scene, status, changes: () => changes };
 }
 
-test('the dock puts Close, Back and Next before citations and focuses its heading on start', async () => {
+test('the dock keeps Close at the top, pins Back and Next at the bottom and focuses its heading on start', async () => {
   const { player, card } = setup();
   await player.start('light-and-heat');
   assert.equal(document.activeElement.id, 'lesson-title');
   assert.equal(document.activeElement.tabIndex, -1);
-  assert.deepEqual(findAll(card, (node) => node.tagName === 'button').slice(0, 3).map((node) => node.textContent), ['Close', 'Back', 'Next']);
   assert.equal(card.children[0].className, 'lesson-header');
   assert.equal(card.children[1].className, 'lesson-body');
+  assert.equal(card.children[2].className, 'lesson-actions');
+  assert.deepEqual(findAll(card.children[0], (node) => node.tagName === 'button').map((node) => node.textContent), ['Close']);
+  assert.deepEqual(findAll(card.children[2], (node) => node.tagName === 'button').map((node) => node.textContent), ['Back', 'Next']);
 });
 
 test('only step transitions update the live status, not answers or comparisons', async () => {
@@ -183,7 +185,7 @@ test('the satellite browser action leaves the player state intact', async () => 
   await player.start('light-and-heat');
   buttonNamed(card, 'Clouds').click();
   const before = player.current();
-  buttonNamed(card, 'Satellites').click();
+  buttonNamed(card, 'Back to satellites').click();
   assert.equal(browsed, 1);
   assert.deepEqual(player.current(), before);
   assert.match(textOf(card), /Yes\./);
@@ -204,7 +206,7 @@ test('a lesson sets up each step, asks before answering and steps through', asyn
   assert.equal(await player.start('light-and-heat'), true);
   assert.deepEqual(log, [['satellite', '60133'], ['begin'], ['show', 'goes-east-visible'], ['face', 5, -75, null]]);
   assert.equal(card.hidden, false);
-  assert.match(textOf(card), /step 1 of 3/);
+  assert.match(textOf(card), /Step 1 of 3/);
   assert.equal(findAll(card, (node) => node.tagName === 'a').length, 1, 'only the https source is linked');
   assert.doesNotMatch(textOf(card), /Infrared works at night/, 'the answer waits for a prediction');
 
@@ -314,7 +316,7 @@ test('capacity rejection retains the step, scene and comparison until retry succ
   assert.deepEqual(player.current(), { id: 'scenes', step: 1 });
   assert.deepEqual(scene, before);
   assert.deepEqual(log.slice(calls), [['satellite', '2']], 'no image, camera or layer reset on refusal');
-  assert.match(textOf(card), /Remove a satellite from Tracked/);
+  assert.match(textOf(card), /Remove one of your satellites/);
   assert.equal(buttonNamed(card, 'b').attributes['aria-pressed'], 'true');
   assert.ok(findAll(card, (node) => node.attributes.role === 'alert').length);
   full = false;

@@ -1,0 +1,44 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Khonsu//Pass calendar 1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+NAME:Khonsu: ISS viewing windows
+X-WR-CALNAME:Khonsu: ISS viewing windows
+BEGIN:VEVENT
+UID:25544-20261024T0530Z-visible@khonsu
+DTSTAMP:20261024T050111Z
+DTSTART:20261024T052040Z
+DTEND:20261024T052710Z
+SUMMARY:ISS visible · look SW
+DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nAppears: SW\, 12° up\nHighest: N\, 
+ 86° up\, 4m 06s later\nFades: E\, 31° up\, 6m 30s after it appears\nBrig
+ htness: very bright\, magnitude −3.1 at its highest (estimate)\nBrightne
+ ss\, weather and obstructions may prevent a sighting. Times and directions
+  are estimates from orbital elements.
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+DESCRIPTION:ISS visible · look SW
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:25544-20261024T0700Z-visible@khonsu
+DTSTAMP:20261024T050111Z
+DTSTART:20261024T065800Z
+DTEND:20261024T070500Z
+SUMMARY:ISS visible · look W
+DESCRIPTION:ISS (ZARYA)\, NORAD 25544\nAppears: W\, 10° up\nHighest: SSW\,
+  53° up\, 3m 31s later\nEnds: SE\, 10° up\, 7m 00s after it appears\nBri
+ ghtness: unknown (no published standard magnitude for this object)\nBright
+ ness\, weather and obstructions may prevent a sighting. Times and directio
+ ns are estimates from orbital elements.
+TRANSP:TRANSPARENT
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT10M
+DESCRIPTION:ISS visible · look W
+END:VALARM
+END:VEVENT
+END:VCALENDAR

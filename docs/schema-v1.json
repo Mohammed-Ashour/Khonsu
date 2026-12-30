@@ -135,6 +135,28 @@
       ]
     },
     {
+      "allOf": [
+        {
+          "$ref": "#/$defs/success"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "watch_alert"
+            },
+            "data": {
+              "$ref": "#/$defs/watch_alert"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
+    {
       "$ref": "#/$defs/error"
     }
   ],
@@ -152,7 +174,8 @@
             "passes",
             "tonight",
             "track",
-            "look"
+            "look",
+            "watch_alert"
           ]
         },
         "data": {},
@@ -394,7 +417,9 @@
           "pattern": "Z$"
         },
         "minimum_elevation_deg": {
-          "const": 0
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90
         },
         "sample_step_seconds": {
           "type": "number",
@@ -469,6 +494,9 @@
                 "type": "number",
                 "minimum": 0,
                 "exclusiveMaximum": 360
+              },
+              "brightness": {
+                "$ref": "#/$defs/brightness"
               }
             },
             "required": [
@@ -636,6 +664,9 @@
               },
               "ends_in_shadow": {
                 "type": "boolean"
+              },
+              "brightness": {
+                "$ref": "#/$defs/brightness"
               }
             },
             "required": [
@@ -946,6 +977,147 @@
         "patterns",
         "statements",
         "nodal_precession_deg_day"
+      ]
+    },
+    "watch_alert": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "catalog_id": {
+          "type": "string",
+          "pattern": "^0*[1-9][0-9]*$"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "alert_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "lead_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "starts_in_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minimum_elevation_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90
+        },
+        "maximum_sun_elevation_deg": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 0
+        },
+        "pass": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "$ref": "#/$defs/look_point"
+            },
+            "peak": {
+              "$ref": "#/$defs/look_point"
+            },
+            "end": {
+              "$ref": "#/$defs/look_point"
+            },
+            "ends_in_shadow": {
+              "type": "boolean"
+            },
+            "brightness": {
+              "$ref": "#/$defs/brightness"
+            }
+          },
+          "required": [
+            "start",
+            "peak",
+            "end",
+            "ends_in_shadow"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "catalog_id",
+        "summary",
+        "alert_at",
+        "lead_seconds",
+        "starts_in_seconds",
+        "minimum_elevation_deg",
+        "maximum_sun_elevation_deg",
+        "pass"
+      ]
+    },
+    "brightness": {
+      "description": "Estimated apparent visual magnitude (lower is brighter). Additive in schema 1.0: present only for objects with a curated standard magnitude. See docs/visibility.md.",
+      "type": "object",
+      "properties": {
+        "basis": {
+          "const": "estimate"
+        },
+        "magnitude": {
+          "type": "number"
+        },
+        "label": {
+          "enum": [
+            "very bright",
+            "bright",
+            "easy to see",
+            "faint",
+            "binoculars"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "range_km": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "phase_angle_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "brightest_magnitude": {
+          "type": "number"
+        },
+        "brightest_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "standard_magnitude": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "basis",
+        "magnitude",
+        "label",
+        "at",
+        "range_km",
+        "phase_angle_deg",
+        "brightest_magnitude",
+        "brightest_at",
+        "standard_magnitude",
+        "source",
+        "source_url"
       ]
     }
   }

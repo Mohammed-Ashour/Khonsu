@@ -1,5 +1,11 @@
 # Khonsu pass calendar
 
+> Khonsu now writes calendars natively: `khonsu passes --format ics` and
+> `khonsu tonight --format ics`, or `format=ics` on the HTTP routes. See
+> [calendar files](../../docs/extensions.md#calendar-files). This extension
+> still works and remains an example of consuming pass-plan JSON from an
+> independent process.
+
 `khonsu-calendar` reads a Khonsu pass-plan JSON v1 document on stdin and writes
 an RFC 5545 iCalendar file to stdout. It uses only the Python standard library
 and requires Python 3.10 or newer.

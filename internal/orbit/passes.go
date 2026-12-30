@@ -24,6 +24,8 @@ type Pass struct {
 	StartAzimuthDeg float64
 	MaxAzimuthDeg   float64
 	EndAzimuthDeg   float64
+	// Brightness is set by AddPassBrightness, or nil when unknown.
+	Brightness *Brightness
 }
 
 const (
@@ -54,7 +56,7 @@ func PlanPasses(sat satellite.Satellite, obs Observer, start time.Time, duration
 
 // PlanPassesContext estimates passes and stops sampling when ctx is canceled.
 func PlanPassesContext(ctx context.Context, sat satellite.Satellite, obs Observer, start time.Time, duration, step time.Duration) ([]Pass, error) {
-	return planPasses(ctx, func(t time.Time) (State, error) { state := At(sat, t); return state, ValidateState(state) }, obs, start, duration, step)
+	return planPasses(ctx, func(t time.Time) (State, error) { state := At(sat, t); return state, ValidateState(state) }, obs, start, duration, step, 0)
 }
 
 // PlanPassesElements estimates passes from directly initialized mean elements.
@@ -64,11 +66,30 @@ func PlanPassesElements(prop *Propagator, obs Observer, start time.Time, duratio
 
 // PlanPassesElementsContext stops sampling when ctx is canceled.
 func PlanPassesElementsContext(ctx context.Context, prop *Propagator, obs Observer, start time.Time, duration, step time.Duration) ([]Pass, error) {
-	return planPasses(ctx, prop.At, obs, start, duration, step)
+	return planPasses(ctx, prop.At, obs, start, duration, step, 0)
 }
 
-func planPasses(ctx context.Context, at func(time.Time) (State, error), obs Observer, start time.Time, duration, step time.Duration) ([]Pass, error) {
+// PlanPassesAboveContext plans passes above an elevation mask: a pass starts
+// when the satellite climbs above minElevationDeg and ends when it drops back
+// to it, and passes that never reach it are left out. A mask of 0 is the
+// horizon, as in PlanPassesElementsContext.
+func PlanPassesAboveContext(ctx context.Context, prop *Propagator, obs Observer, start time.Time, duration, step time.Duration, minElevationDeg float64) ([]Pass, error) {
+	return planPasses(ctx, prop.At, obs, start, duration, step, minElevationDeg)
+}
+
+// ValidateMinElevation rejects an elevation mask outside [0, 90).
+func ValidateMinElevation(minElevationDeg float64) error {
+	if !finite(minElevationDeg) || minElevationDeg < 0 || minElevationDeg >= 90 {
+		return fmt.Errorf("minimum elevation must be at least 0 and below 90 degrees")
+	}
+	return nil
+}
+
+func planPasses(ctx context.Context, at func(time.Time) (State, error), obs Observer, start time.Time, duration, step time.Duration, mask float64) ([]Pass, error) {
 	if err := obs.Validate(); err != nil {
+		return nil, err
+	}
+	if err := ValidateMinElevation(mask); err != nil {
 		return nil, err
 	}
 	if duration <= 0 || duration > maxPlanDuration {
@@ -120,13 +141,13 @@ func planPasses(ctx context.Context, at func(time.Time) (State, error), obs Obse
 		if err != nil {
 			return nil, err
 		}
-		if el > 0 {
+		if el > mask {
 			if !in {
 				in = true
 				cur = Pass{Start: t, StartAzimuthDeg: az, StartClipped: t.Equal(start)}
 				if !cur.StartClipped {
 					// The rise lies after the previous sample, which was at or below the horizon.
-					if cur.Start, cur.StartAzimuthDeg, err = refineCrossing(sample, previous, t, true); err != nil {
+					if cur.Start, cur.StartAzimuthDeg, err = refineCrossing(sample, previous, t, true, mask); err != nil {
 						return nil, err
 					}
 				}
@@ -139,7 +160,7 @@ func planPasses(ctx context.Context, at func(time.Time) (State, error), obs Obse
 			}
 		} else if in {
 			in = false
-			if cur.End, cur.EndAzimuthDeg, err = refineCrossing(sample, previous, t, false); err != nil {
+			if cur.End, cur.EndAzimuthDeg, err = refineCrossing(sample, previous, t, false, mask); err != nil {
 				return nil, err
 			}
 			if err := closePass(); err != nil {
@@ -193,8 +214,8 @@ func lookAngles(state State, obs Observer) (elevationDeg, azimuthDeg float64) {
 type passSample func(time.Time) (elevationDeg, azimuthDeg float64, err error)
 
 // refineCrossing bisects to whole-second resolution. The returned time is the
-// earlier sample above the horizon for a rise and at or below it for a set.
-func refineCrossing(sample passSample, low, high time.Time, rising bool) (time.Time, float64, error) {
+// earlier sample above the mask for a rise and at or below it for a set.
+func refineCrossing(sample passSample, low, high time.Time, rising bool, mask float64) (time.Time, float64, error) {
 	for high.Sub(low) > time.Second {
 		middle := low.Add(high.Sub(low) / 2).Truncate(time.Second)
 		if !middle.After(low) {
@@ -204,7 +225,7 @@ func refineCrossing(sample passSample, low, high time.Time, rising bool) (time.T
 		if err != nil {
 			return time.Time{}, 0, err
 		}
-		if (el > 0) == rising {
+		if (el > mask) == rising {
 			high = middle
 		} else {
 			low = middle

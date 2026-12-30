@@ -15,6 +15,7 @@ import (
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
 	"github.com/Mohammed-Ashour/khonsu/internal/webui"
 	"github.com/Mohammed-Ashour/khonsu/pkg/server"
+	"github.com/Mohammed-Ashour/khonsu/pkg/tui"
 	"github.com/urfave/cli/v3"
 )
 
@@ -65,6 +66,7 @@ func serveWeb(ctx context.Context, c *cli.Command, path string) error {
 	ttl := c.Duration("cache-ttl")
 	return server.ServeApp(ctx, server.AppOptions{
 		Addr: c.String("addr"), UI: webui.FS(), Records: records, CacheDir: c.String("cache-dir"), CacheTTL: ttl,
+		Settings: savedAppSettings,
 		OnReady: func(url string) {
 			url = strings.TrimSuffix(url, "/") + "/" + path
 			fmt.Fprintf(c.Writer, "Khonsu is running at %s\nPress Ctrl+C to stop.\n", url)
@@ -78,6 +80,16 @@ func serveWeb(ctx context.Context, c *cli.Command, path string) error {
 			}
 		},
 	})
+}
+
+// savedAppSettings gives the web app the observer saved by khonsu setup or the
+// TUI. The server shares it only on loopback. The TUI saves no time-zone choice.
+func savedAppSettings() (server.AppSettings, error) {
+	obs, ok, err := tui.SavedObserver()
+	if err != nil || !ok {
+		return server.AppSettings{}, err
+	}
+	return server.AppSettings{Observer: &obs}, nil
 }
 
 func isLoopback(addr string) bool {

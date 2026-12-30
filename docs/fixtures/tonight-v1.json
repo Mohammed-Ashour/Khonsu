@@ -31,7 +31,20 @@
           "azimuth_deg": 91.22096227249153,
           "elevation_deg": 10.506399108626663
         },
-        "ends_in_shadow": false
+        "ends_in_shadow": false,
+        "brightness": {
+          "basis": "estimate",
+          "magnitude": -3.8,
+          "label": "very bright",
+          "at": "2026-10-24T05:24:46Z",
+          "range_km": 431,
+          "phase_angle_deg": 78.1,
+          "brightest_magnitude": -4,
+          "brightest_at": "2026-10-24T05:24:26Z",
+          "standard_magnitude": -1.8,
+          "source": "Heavens-Above, ISS",
+          "source_url": "https://www.heavens-above.com/SatInfo.aspx?satid=25544"
+        }
       }
     ]
   },
@@ -45,7 +58,7 @@
   "warnings": [
     {
       "code": "estimated_visibility",
-      "message": "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."
+      "message": "Visibility is a geometric estimate and brightness a rough one, given only for a few well-documented objects. Weather and local obstructions are not considered."
     }
   ]
 }

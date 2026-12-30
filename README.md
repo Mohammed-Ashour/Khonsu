@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="assets/web-demo.mp4"><img src="assets/web-demo.gif" width="100%" alt="A 25-second tour of the Khonsu web app: the ISS over a globe with live clouds, its next viewing window from London with a sky plot, the timeline playing ahead, then why Sentinel-2A is sun-synchronous, who runs it, and today's space weather"></a>
+  <a href="assets/web-demo.mp4"><img src="assets/web-demo.gif" width="100%" alt="A 25-second tour of the Khonsu web app, sped up twice: the ISS over a globe with near-live clouds, its next visible pass from London with a sky plot, the timeline playing ahead, then why Sentinel-2A is sun-synchronous, who runs it, and today's space weather"></a>
 </p>
 
 <img align="right" src="assets/khonsu-god.png" width="120" alt="Khonsu, the ancient Egyptian moon god, standing with a full moon resting in a crescent on his head, holding a crook, flail and staff, painted in blue and gold">
@@ -42,7 +42,7 @@ go install github.com/Mohammed-Ashour/khonsu@latest
 khonsu web          # opens the app in your browser
 ```
 
-No account is required. To save a location for terminal pass estimates, or to connect an optional free [Space-Track](https://www.space-track.org/auth/createAccount) account, run `khonsu setup`, and press Enter to skip any question. The web app keeps its own location in your browser. From a checkout, `make install` and `make web` do the same, and `make help` lists the rest.
+No account is required. To save a location for terminal pass estimates, or to connect an optional free [Space-Track](https://www.space-track.org/auth/createAccount) account, run `khonsu setup`, and press Enter to skip any question. The web app keeps its own location in your browser. From a checkout, `make install` and `make web` do the same, and `make help` lists the rest. To run the web app in a container, see [Docker](docs/web-app.md#docker).
 
 ## What you can do
 
@@ -61,11 +61,19 @@ Sat 14 Nov  visible for 2m 25s
   fades    18:23:46  32° above S
 ```
 
-In the web app, set your location and open **Sky**. You get a countdown to the next viewing window, a sky plot of where to look, and a *Window* badge on each pass that is sunlit in a dark sky. Brightness, weather and obstructions may still prevent a sighting. **Check clouds near me** adds the forecast cloud cover for each one. `khonsu passes` does the same for any satellite.
+In the web app, set your location and **Sky** leads with the next time worth looking up, in words: when, which way to look and how high it climbs. Select it for every pass in the next 48 hours, with a sky plot of where to look and *Visible* on each pass that is sunlit in a dark sky. Brightness, weather and obstructions may still prevent a sighting. **Check clouds near me** adds the forecast cloud cover for each one. `khonsu passes` does the same for any satellite.
+
+### Get a reminder before it passes
+
+`khonsu watch` alerts you 10 minutes before each viewing window, on the terminal, on your phone through [ntfy](https://ntfy.sh/), or as JSON to a webhook for home automation. It runs until stopped, or checks once with `--once` for cron, and never sends the same pass twice. `--format ics` on `tonight` and `passes` puts the windows in your calendar instead. See [pass alerts](docs/watch.md).
+
+```bash
+khonsu watch --ntfy my-khonsu-topic
+```
 
 ### Find any satellite
 
-Pick a group from the searchable group list, then filter it by name or type a NORAD number. *Search all groups* looks through every group at once. Each group's list is kept for the session, so switching back is instant. You can follow up to eight satellites, and drag the edges of the side panels to make room for the globe.
+Type in the search bar to filter a category by name or NORAD number. *Browse by category* picks one of CelesTrak's groups, and *Search all categories* looks through every one at once. Each category's list is kept for the session, so switching back is instant. You can follow up to eight satellites, and drag the edge of the column to make room for the globe.
 
 ### Understand why a satellite flies where it does
 
@@ -98,14 +106,14 @@ Why It's Up There (Low Earth orbit):
 
 ### Learn what a satellite measures
 
-Open **Data** to see what a satellite measures: its instruments, the kinds of data they collect, such as visible light, thermal infrared or radar, and what that data is used for. Every sentence links to its source. *Show on the globe* puts a matching picture over the globe:
+Open **Instruments** to see what a satellite measures: its instruments, the kinds of data they collect, such as visible light, thermal infrared or radar, and what that data is used for. Every sentence links to its source. *Show on the globe* puts a matching picture over the globe:
 
 - GOES East's 10.3 µm infrared band, which shows clouds by day and by night;
 - NOAA-20's shortwave infrared false colour, which picks out plants, burn scars and snow;
 - city lights at night;
 - land and sea temperature.
 
-![GOES 19's Data tab explaining thermal infrared, with GOES East's infrared view of the Americas draped over the globe](assets/web-data.jpg)
+![GOES 19's Instruments tab explaining thermal infrared, with GOES East's infrared view of the Americas draped over the globe](assets/web-data.jpg)
 
 [What satellites measure](docs/what-satellites-measure.md) lists the satellites Khonsu describes and every source it uses.
 
@@ -152,17 +160,17 @@ Press **Learn** to open four chapters next to the globe.
   </tr>
 </table>
 
-![The Learn panel showing imaging radar: it works at night and through cloud, is used for Copernicus flood maps and European ground motion maps, and is collected by Sentinel-1; beside it a story card charts Arctic sea ice each September since 1979](assets/web-learn.jpg)
+![Learn's Kinds of data chapter showing imaging radar: it works at night and through cloud, is used for Copernicus flood maps and European ground motion maps, and is collected by Sentinel-1](assets/web-learn.jpg)
 
 The charts use records Khonsu downloads when you open them: [NSIDC's Sea Ice Index](https://nsidc.org/data/g02135/versions/4) and [NOAA's satellite sea level record](https://www.star.nesdis.noaa.gov/socd/lsa/SeaLevelRise/). Scientific claims link to their sources, and [What satellites measure](docs/what-satellites-measure.md) lists them all.
 
-On **Overview**, *Who runs it* combines Wikidata, GCAT and, with your own account, Space-Track. *Radio* lists what the satellite transmits and on which frequencies. For Sentinel-2 and Landsat, *Scene locations* lists the latest scenes they captured and turns the globe to the centre of each one.
+Under *More about this satellite*, *Who runs it* combines Wikidata, GCAT and, with your own account, Space-Track. *Radio* lists what the satellite transmits and on which frequencies. For Sentinel-2 and Landsat, *Scene locations* on the Instruments tab lists the latest scenes they captured and turns the globe to the centre of each one.
 
 ### Watch the planet and the sky above it
 
-Press **Layers** for a recent daily true-colour mosaic or recent clouds from GOES and Himawari. Picture dates, download ages and expandable provider scales appear beside the globe. You can add an aurora estimate drawn from NOAA's Kp index. The **Kp** and **Launch** chips in the top bar show today's space weather and the next launch. Scrub the timeline to look ahead, then press **Live** to come back.
+Open **Earth** for a recent daily true-colour mosaic or recent clouds from GOES and Himawari. Picture dates, download ages and expandable provider scales appear beside the globe. You can add an aurora estimate drawn from NOAA's Kp index. On **Sky**, the line under your location gives today's space weather, the next launch and whether the aurora is possible from there; select space weather or the launch for the numbers. Open the time pill on the globe to play ahead, then press **Live** to come back.
 
-![The ISS over a globe with near-live clouds and an aurora estimate, and its upcoming passes with cloud forecasts](assets/web-app.jpg)
+![Khonsu's Sky home: when the ISS is next visible from Greenwich, which way to look and how bright it should be, with space weather, the next launch and the aurora outlook, beside a globe with near-live clouds](assets/web-app.jpg)
 
 ### Stay in the terminal
 
@@ -182,11 +190,11 @@ Every command can print versioned JSON, so Khonsu fits into scripts, notebooks a
 
 ```bash
 khonsu report 40697 --format json | jq -r '.data.orbit.explanation.statements[].text'
-khonsu passes --lat 51.48 --lon 0 25544 --format json | khonsu calendar > iss.ics   # passes in your calendar
-khonsu viz 25544                                                                  # a 3D orbit page you can share
+khonsu tonight --lat 51.48 --lon 0 --format ics > iss.ics   # viewing windows in your calendar, with a reminder
+khonsu viz 25544                                            # a 3D orbit page you can share
 ```
 
-The calendar is an [extension](docs/extensions.md), a small program any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
+`passes` and `tonight` write [calendar files](docs/extensions.md#calendar-files) directly, and `/api/v1/tonight?format=ics` does the same over HTTP. Commands Khonsu lacks can come from [extensions](docs/extensions.md), small programs any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
 
 ## Your data stays yours
 
@@ -207,11 +215,11 @@ The calendar is an [extension](docs/extensions.md), a small program any language
 | Sky, radio and launches | [Open-Meteo](https://open-meteo.com/), [SatNOGS DB](https://db.satnogs.org/) and [The Space Devs](https://thespacedevs.com/) |
 | Orbit explanations and what satellites measure | ESA, NASA, NOAA, Copernicus, JMA, USGS, CelesTrak and others, linked from each sentence |
 
-Your copy of Khonsu fetches this data at runtime and credits it on screen, under the **Data** button. Khonsu doesn't bundle or redistribute it.
+Your copy of Khonsu fetches this data at runtime and credits it on screen, under *Data sources & privacy* in the menu (⋯). Khonsu doesn't bundle or redistribute it.
 
 ## Limits
 
-- Viewing windows are geometric estimates found at one-minute steps, so a very short pass can be missed. Brightness isn't considered. See [visibility estimates](docs/visibility.md).
+- Viewing windows are geometric estimates found at one-minute steps, so a very short pass can be missed. Brightness is a rough estimate for the ISS, the Chinese space station, Hubble and Envisat only, and unknown for everything else; tumbling, flares and panel orientation are not modelled. See [visibility estimates](docs/visibility.md).
 - Predictions drift as orbital elements age, so Khonsu shows when they were last updated.
 - Orbit explanations are estimates from the elements. Their tolerances are documented in [orbit estimates](docs/orbit-estimates.md#why-its-up-there).
 - Newer objects have catalog numbers too long for TLE text. Khonsu uses GP JSON throughout, and only `khonsu tle` is limited.

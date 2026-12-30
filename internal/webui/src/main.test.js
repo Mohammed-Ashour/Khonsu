@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { createLessonPlayer } from './lesson.js';
+import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
 
 // main.js boots the browser on import. Evaluate its exact functions without booting it.
 const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
@@ -40,10 +41,14 @@ test('satellite labels face inward rather than clipping into the camera tools', 
   assert.equal(label.hidden, true);
 });
 
+const TRANSIENT_IDS = ['pick-hint', 'sky-popover', 'group-popover', 'search-popover', 'menu-popover'];
+
 function readingApp({ mobile = false } = {}) {
-  const nodes = Object.fromEntries(['catalog-panel', 'learn-panel', 'lesson-panel', 'lesson-card', 'lesson-resume', 'learn-open', 'lesson-title', 'headline', 'pick-hint', 'layers-panel', 'sky-popover', 'group-popover', 'layers-open'].map((id) => [id, {
-    hidden: !['catalog-panel', 'learn-open', 'layers-open', 'headline'].includes(id), attributes: {}, listeners: {},
+  const visible = ['catalog-panel', 'learn-open', 'layers-open', 'mode-sky', 'home-view', 'catalog-title', 'tracked-list'];
+  const nodes = Object.fromEntries(['catalog-panel', 'learn-panel', 'lesson-panel', 'lesson-card', 'lesson-resume', 'learn-open', 'lesson-title', 'layers-panel', 'layers-open', 'mode-sky', 'home-view', 'detail-view', 'catalog-title', 'tracked-list', ...TRANSIENT_IDS].map((id) => [id, {
+    hidden: !visible.includes(id), attributes: {}, listeners: {},
     closest() { return null; },
+    querySelectorAll() { return []; },
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(name, callback) { this.listeners[name] = callback; },
     focus() { focused = id; },
@@ -51,8 +56,9 @@ function readingApp({ mobile = false } = {}) {
   }]));
   let focused = null, scrolls = 0, stops = 0, renders = 0, dialog = null;
   const keys = [];
-  const app = actualFunctions(['renderReadingColumn', 'setLearnOpen', 'revealLesson', 'startLesson', 'lessonChanged', 'wireLearn', 'wireLayersPanel'], {
-    byId: (id) => nodes[id], syncUrl() {},
+  const state = { skyView: 'home', selected: null };
+  const app = actualFunctions(['renderReadingColumn', 'setLearnOpen', 'setEarthOpen', 'revealLesson', 'startLesson', 'lessonChanged', 'transientOpen', 'wireLearn', 'wireLayersPanel', 'showHome'], {
+    byId: (id) => nodes[id], syncUrl() {}, state,
     learnHub: { render() { renders += 1; } },
     lessonPlayer: {
       async start() { nodes['lesson-card'].hidden = false; app.lessonChanged(); },
@@ -63,10 +69,10 @@ function readingApp({ mobile = false } = {}) {
       querySelector: (selector) => selector === 'dialog[open]' ? dialog : { scrollIntoView() { scrolls += 1; } },
       addEventListener: (name, callback) => { if (name === 'keydown') keys.push(callback); },
     },
-  }, ['readingColumn', 'lessonReturnColumn'].map((name) => source.match(new RegExp(`^let ${name} = .*`, 'm'))[0]).join('\n'));
+  }, [...['readingColumn', 'lessonReturnColumn'].map((name) => source.match(new RegExp(`^let ${name} = .*`, 'm'))[0]), source.match(/^const TRANSIENTS = .*$/m)[0]].join('\n'));
   app.wireLearn();
   app.wireLayersPanel();
-  return { app, nodes, focused: () => focused, scrolls: () => scrolls, stops: () => stops, renders: () => renders,
+  return { app, nodes, state, focused: () => focused, scrolls: () => scrolls, stops: () => stops, renders: () => renders,
     dialog: (value) => { dialog = value; },
     escape(prevented = false) {
       const event = { key: 'Escape', defaultPrevented: prevented, preventDefault() { this.defaultPrevented = true; } };
@@ -110,7 +116,37 @@ test('an unapplied capacity-error lesson still gets a visible dock', () => {
   nodes['lesson-card'].hidden = false;
   app.lessonChanged();
   assert.equal(nodes['lesson-panel'].hidden, false);
-  assert.equal(nodes.headline.hidden, true);
+  assert.equal(nodes['catalog-panel'].hidden, true, 'the lesson takes the column from Sky');
+});
+
+test('the mode buttons mark the column that is showing', () => {
+  const { app, nodes } = readingApp();
+  app.setEarthOpen(true);
+  assert.equal(nodes['layers-panel'].hidden, false);
+  assert.equal(nodes['catalog-panel'].hidden, true);
+  assert.equal(nodes['layers-open'].attributes['aria-current'], 'true');
+  assert.equal(nodes['mode-sky'].attributes['aria-current'], 'false');
+  app.setLearnOpen(true);
+  assert.equal(nodes['layers-panel'].hidden, true, 'one column at a time');
+  assert.equal(nodes['learn-open'].attributes['aria-current'], 'true');
+  app.setLearnOpen(false);
+  assert.equal(nodes['catalog-panel'].hidden, false);
+  assert.equal(nodes['mode-sky'].attributes['aria-current'], 'true');
+});
+
+test('Escape returns from a satellite to your sky, after every other layer', () => {
+  const { app, nodes, state, escape, focused } = readingApp();
+  state.skyView = 'detail';
+  state.selected = '25544';
+  nodes['home-view'].hidden = true;
+  nodes['detail-view'].hidden = false;
+  nodes['search-popover'].hidden = false;
+  assert.equal(escape(), false, 'the open search closes first');
+  nodes['search-popover'].hidden = true;
+  assert.equal(escape(), true);
+  assert.equal(state.skyView, 'home');
+  assert.equal(nodes['home-view'].hidden, false);
+  assert.equal(focused(), 'catalog-title', 'focus falls back to the heading when the row is gone');
 });
 
 for (const mobile of [false, true]) {
@@ -123,10 +159,10 @@ for (const mobile of [false, true]) {
   });
 }
 
-test('Escape leaves Layers alone while the sky popover owns dismissal', async () => {
+test('Escape leaves Earth alone while the sky popover owns dismissal', async () => {
   const { app, nodes, escape, stops } = readingApp();
   await app.startLesson('lesson');
-  nodes['layers-panel'].hidden = false;
+  app.setEarthOpen(true);
   nodes['sky-popover'].hidden = false;
   assert.equal(escape(), false, 'the sky handler must get this key without Layers claiming it');
   assert.equal(nodes['layers-panel'].hidden, false);
@@ -137,13 +173,14 @@ test('Escape leaves Layers alone while the sky popover owns dismissal', async ()
   assert.equal(stops(), 0);
 });
 
-test('Escape closes Layers, then Learn, then the lesson without dismissing native interactions', async () => {
+test('Escape closes Earth, then Learn, then the lesson without dismissing native interactions', async () => {
   const fixture = readingApp();
   const { app, nodes, escape, stops, focused } = fixture;
   await app.startLesson('lesson');
-  nodes['layers-panel'].hidden = false;
+  app.setEarthOpen(true);
   assert.equal(escape(), true);
   assert.equal(nodes['layers-panel'].hidden, true);
+  assert.equal(nodes['lesson-panel'].hidden, false, 'closing Earth returns to the lesson');
   assert.equal(stops(), 0);
   assert.equal(focused(), 'layers-open');
   app.setLearnOpen(true);
@@ -153,7 +190,7 @@ test('Escape closes Layers, then Learn, then the lesson without dismissing nativ
   fixture.dialog({ open: true });
   assert.equal(escape(), false);
   fixture.dialog(null);
-  for (const id of ['pick-hint', 'sky-popover', 'group-popover']) {
+  for (const id of TRANSIENT_IDS) {
     nodes[id].hidden = false;
     assert.equal(escape(), false);
     nodes[id].hidden = true;
@@ -226,7 +263,7 @@ for (const older of ['group', 'search']) {
         assert.equal(state.catalogLoading, false);
         assert.equal(state.items[0].norad_id, '3');
         assert.equal(state.isSearchResult, newer === 'search');
-        assert.equal(status.textContent, newer === 'group' ? '' : '1 matches across all groups.');
+        assert.equal(status.textContent, newer === 'group' ? '' : '1 matches across all categories.');
       });
     }
   }
@@ -259,7 +296,7 @@ test('lesson framing honors the destination even for a selected track or a previ
   const homes = [];
   const app = actualFunctions(['addSatellite', 'showSatellite', 'select'], {
     state, canonicalId: String, globe: { select() {}, home: (id) => homes.push(id) },
-    syncUrl() {}, renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+    syncUrl() {}, renderObserverLabel() {}, renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
     refreshPlan() {}, refreshReport() {}, applySelection() {},
     lessonPlayer: null,
   });
@@ -293,7 +330,7 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
     state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout,
     select: (id) => { state.selected = id; },
     globe: { setTrack() {}, select() {}, home: (id) => homes.push(id) },
-    lessonPlayer: { holdsCamera: () => false },
+    lessonPlayer: { holdsCamera: () => false }, refreshHomePlans() {}, noteFreshness() {},
     renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
   });
   const loading = app.loadTrack(entry);
@@ -416,20 +453,31 @@ for (const visible of [true, false]) {
     [{ message: 'The elements are 22 days from this time.' }],
   ]) {
     test(`actual headline retains every uncertainty warning for ${visible ? 'positive' : 'negative'} answers (${warnings.length})`, () => {
-      const headline = { children: [], replaceChildren() { this.children = []; }, append(...nodes) { this.children.push(...nodes); } };
-      const app = actualFunctions(['renderHeadline'], {
+      const headline = { children: [], textContent: '', replaceChildren() { this.children = []; }, append(...nodes) { this.children.push(...nodes); } };
+      const app = actualFunctions(['renderHeadline', 'visibleWords', 'hhmm'], {
         byId: () => headline,
-        selectedEntry: () => ({ name: 'ISS', track: {} }),
-        state: { observer: {}, plan: { warnings, tonight: { dark_start: '2026-11-14T20:00:00Z' } } },
-        nextVisible: () => visible ? { start: { at: '2026-11-15T20:00:00Z', azimuth_deg: 1 }, peak: { elevation_deg: 40, azimuth_deg: 2 } } : null,
-        element: (tag, className, textContent) => ({ tag, className, textContent }),
-        dayAndClock: () => 'Tomorrow at 20:00 UTC', formatCountdown: () => '1 day', compassPoint: () => 'N',
+        selectedEntry: () => ({ name: 'ISS', track: {}, color: 'red' }),
+        state: { observer: {}, utc: true, plan: { warnings, tonight: { dark_start: '2026-11-14T20:00:00Z' } } },
+        nextVisible: () => visible ? { start: { at: new Date(Date.now() + 86400000).toISOString(), azimuth_deg: 225 }, end: { at: new Date(Date.now() + 86700000).toISOString() }, peak: { elevation_deg: 40, azimuth_deg: 2 }, brightness: { magnitude: -3.8, label: 'very bright' } } : null,
+        brightnessWord,
+        element: (tag, className, textContent) => ({ tag, className, textContent, dataset: {}, append() {}, setAttribute() {}, addEventListener() {} }),
+        formatCountdown: () => 'in 1 day', formatClock: () => '20:00:00', relativeDay: () => 'tomorrow', compassWord: () => 'southwest',
         SIGHTING_CAVEAT: 'Weather and brightness are not included.', PLAN_HOURS: 48,
+        showDetail() {}, showTab() {}, openObserverDialog() {}, compass: () => ({ className: 'compass' }),
+        windowActions: (entry, window, place) => [{ className: `actions-${place}`, textContent: `${entry.name} ${window.start.azimuth_deg}` }],
       });
       app.renderHeadline();
+      // Only a viewing window can go in a calendar or get a reminder.
+      const actions = headline.children.filter((node) => node.className === 'actions-hero');
+      assert.deepEqual(actions.map((node) => node.textContent), visible ? ['ISS 225'] : []);
       const safety = headline.children.filter((node) => node.className.includes('plan-warning')).map((node) => node.textContent).join(' ');
       for (const warning of warnings) assert.ok(safety.includes(warning.message));
       assert.match(safety, /Weather and brightness/);
+      const main = headline.children.find((node) => node.className === 'headline-main').textContent;
+      assert.equal(main, visible ? 'Visible tomorrow at 20:00' : 'Not visible in the next 48 hours');
+      assert.match(headline.textContent, visible ? /ISS: Visible tomorrow at 20:00, look southwest, up to 40°/ : /not visible/, 'the answer is announced once');
+      // A visible window shows one brightness word on the hero.
+      assert.equal(headline.children.filter((node) => node.className === 'headline-bright').length, visible ? 1 : 0);
     });
   }
 }
@@ -438,4 +486,226 @@ test('short-screen CSS hides optional details, not headline safety text', () => 
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.headline-sub:not\(\.plan-warning\)\s*\{\s*display: none;/);
   assert.doesNotMatch(css, /\.headline-sub\s*\{[^}]*display:\s*none/);
+});
+
+test('a stale track is fetched again until the fresh copy arrives, then dependants refresh', async () => {
+  const timers = [];
+  const calls = [];
+  const entry = { id: '25544', provenance: { cache_status: 'stale' }, warnings: [{ code: 'stale_elements', message: 'Showing elements saved 41 days ago while newer ones load.' }] };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544' };
+  const app = actualFunctions(['noteFreshness', 'isRefreshing'], {
+    state, homePlans: new Map([['25544', {}]]),
+    setTimeout: (callback, delay) => { timers.push([callback, delay]); return timers.length; }, clearTimeout() {},
+    loadTrack: () => calls.push('track'), refreshPlan: (force) => calls.push(['plan', force]), refreshReport: () => calls.push('report'),
+  }, source.match(/^const STALE_RETRY_MS = .*$/m)[0]);
+  app.noteFreshness(entry);
+  assert.equal(app.isRefreshing(entry), true, 'quiet while the server refreshes');
+  assert.equal(timers[0][1], 4000);
+  timers[0][0]();
+  assert.deepEqual(calls, ['track']);
+  entry.provenance = { cache_status: 'fresh' };
+  app.noteFreshness(entry);
+  assert.equal(app.isRefreshing(entry), false);
+  assert.deepEqual(calls, ['track', ['plan', true], 'report'], 'passes and the report are recomputed from the fresh elements');
+  assert.equal(app.homePlans.has('25544'), false);
+});
+
+test('a failed refresh stops asking and is no longer treated as updating', () => {
+  const timers = [];
+  const entry = { id: '1', provenance: { cache_status: 'stale' }, warnings: [{ message: 'Showing elements saved 41 days ago because the latest refresh failed.' }] };
+  const app = actualFunctions(['noteFreshness', 'isRefreshing'], {
+    state: { tracked: new Map([['1', entry]]), selected: null }, homePlans: new Map(),
+    setTimeout: (callback, delay) => timers.push(delay), clearTimeout() {},
+  }, source.match(/^const STALE_RETRY_MS = .*$/m)[0]);
+  app.noteFreshness(entry);
+  assert.deepEqual(timers, []);
+  assert.equal(app.isRefreshing(entry), false, 'so an old copy can be flagged');
+});
+
+// A minimal element for the functions below: enough DOM to build and read buttons.
+function fakeNode(tag, className = '', text = '') {
+  return {
+    tag, className, textContent: text, dataset: {}, children: [], listeners: {}, attributes: {},
+    append(...nodes) { this.children.push(...nodes); },
+    prepend(...nodes) { this.children.unshift(...nodes); },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+  };
+}
+
+function shortcutApp({ dialog = null } = {}) {
+  const calls = [];
+  const modes = { 'mode-sky': 'true', 'layers-open': 'false', 'learn-open': 'false' };
+  const nodes = {
+    'filter-input': { focus: () => calls.push('focus search') },
+    'play-button': { click: () => calls.push('play') },
+    ...Object.fromEntries(Object.keys(modes).map((id) => [id, {
+      getAttribute: () => modes[id],
+      click: () => { calls.push(`mode ${id}`); for (const key of Object.keys(modes)) modes[key] = String(key === id); },
+      focus() {},
+    }])),
+  };
+  const app = actualFunctions(['shortcutTarget', 'handleShortcut'], {
+    byId: (id) => nodes[id],
+    document: { querySelector: () => dialog },
+    setSearchOpen: (open) => calls.push(`search ${open}`),
+    setLive: (live) => calls.push(`live ${live}`),
+  }, source.match(/^const MODES = .*$/m)[0]);
+  const press = (key, target = { closest: () => null }, extra = {}) => {
+    const event = { key, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
+    app.handleShortcut(event);
+    return event.defaultPrevented;
+  };
+  return { press, calls };
+}
+
+test('keyboard shortcuts search, switch modes, play and go live', () => {
+  const { press, calls } = shortcutApp();
+  assert.equal(press('/'), true);
+  assert.equal(press(']'), true);
+  press(']');
+  press(']');
+  press('[');
+  press(' ');
+  press('L');
+  assert.deepEqual(calls, ['focus search', 'search true', 'mode layers-open', 'mode learn-open', 'mode mode-sky', 'mode learn-open', 'play', 'live true']);
+});
+
+test('keyboard shortcuts never fire while typing, in a dialog, with modifiers or on a control', () => {
+  const inField = { closest: (selector) => (selector.includes('input') ? {} : null) };
+  const onButton = { closest: (selector) => (selector.startsWith('button') ? {} : null) };
+  const { press, calls } = shortcutApp();
+  assert.equal(press('/', inField), false);
+  assert.equal(press('l', { isContentEditable: true, closest: () => null }), false);
+  assert.equal(press(']', undefined, { ctrlKey: true }), false);
+  assert.equal(press('[', undefined, { metaKey: true }), false);
+  // Space on a focused button presses that button, not the timeline.
+  assert.equal(press(' ', onButton), false);
+  assert.equal(press('x'), false);
+  assert.deepEqual(calls, []);
+  const modal = shortcutApp({ dialog: {} });
+  assert.equal(modal.press('/'), false);
+  assert.deepEqual(modal.calls, []);
+});
+
+test('a viewing window offers a calendar file and a reminder that toggles', async () => {
+  const start = Date.now() + 3 * 3600000;
+  const visible = { start: { at: new Date(start).toISOString(), azimuth_deg: 225 }, peak: { at: new Date(start + 120000).toISOString(), elevation_deg: 40, azimuth_deg: 180 }, end: { at: new Date(start + 300000).toISOString(), azimuth_deg: 90 } };
+  const entry = { id: '25544', name: 'ISS' };
+  const held = new Set();
+  const added = [];
+  const announced = [];
+  const downloads = [];
+  let permission = 'default';
+  const app = actualFunctions(['windowActions', 'windowEvent', 'calendarTime', 'reminderNote', 'notificationsAllowed', 'toggleReminder'], {
+    element: fakeNode, icon: (name) => ({ icon: name }), state: { utc: false }, Date,
+    hhmm: (time) => new Date(time).toISOString().slice(11, 16), compassWord: () => 'southwest', LEAD_MS: 600000,
+    reminderId: (norad, at) => `${norad}@${at}`,
+    reminders: { has: (id) => held.has(id), add: (item) => { added.push(item); held.add(`${item.norad}@${item.start}`); return item; }, cancel: (id) => held.delete(id) },
+    eventFromWindow: (window, meta) => ({ ...meta, start: Date.parse(window.start.at) }),
+    downloadIcs: (event, options) => downloads.push([event, options.formatTime(start)]),
+    announce: (message) => announced.push(message),
+    Notification: { get permission() { return permission; }, requestPermission: async () => { permission = 'denied'; return permission; } },
+  });
+  const [actions, note] = app.windowActions(entry, visible, 'hero');
+  assert.equal(actions.className, 'headline-actions');
+  const [calendar, remind] = actions.children;
+  assert.equal(calendar.textContent, 'Add to calendar');
+  assert.equal(remind.textContent, 'Remind me');
+  assert.equal(note.textContent, 'Reminds you 10 minutes before, while this tab is open.');
+  calendar.listeners.click();
+  assert.deepEqual(downloads[0][0], { norad: '25544', name: 'ISS', start });
+  assert.match(announced[0], /calendar file/);
+
+  // Permission is asked on the click; a refusal still sets a reminder, shown in the page.
+  await remind.listeners.click();
+  assert.equal(permission, 'denied');
+  assert.deepEqual(JSON.parse(JSON.stringify(added)), [{ norad: '25544', name: 'ISS', start, look: 'southwest' }]);
+  const [again, setNote] = app.windowActions(entry, visible, 'pass');
+  assert.equal(again.className, 'pass-actions');
+  assert.equal(again.children[1].textContent, 'Cancel reminder');
+  assert.match(setNote.textContent, /Keep this tab open.*in this page.*notifications are off/);
+  await again.children[1].listeners.click();
+  assert.equal(held.size, 0);
+  assert.match(announced.at(-1), /cancelled/);
+
+  // A window about to open can still go in a calendar, but is past reminding.
+  const soon = { ...visible, start: { ...visible.start, at: new Date(Date.now() + 30000).toISOString() } };
+  const late = app.windowActions(entry, soon, 'hero');
+  assert.equal(late.length, 1);
+  assert.deepEqual(late[0].children.map((node) => node.textContent), ['Add to calendar']);
+});
+
+test('the khonsu setup location is used, marked, and never saved in the browser', async () => {
+  const written = [];
+  const storage = { getItem: () => null, setItem: (...args) => written.push(args), removeItem: (key) => written.push([key]) };
+  const state = { observer: null, sharedObserver: null };
+  const saved = [];
+  const app = actualFunctions(['adoptSharedObserver'], {
+    state, storage, api: { settings: async () => ({ observer: { lat: 49.61, lon: 6.13, alt: 0.3, name: 'Luxembourg' } }) },
+    sharedObserver: async ({ fetchSettings }) => { const { observer } = await fetchSettings(); return { observer: { lat: observer.lat, lon: observer.lon, alt: observer.alt }, name: observer.name }; },
+    saveObserver: (observer, options) => saved.push([observer, options]),
+  });
+  await app.adoptSharedObserver();
+  assert.equal(JSON.stringify(saved), JSON.stringify([[{ lat: 49.61, lon: 6.13, alt: 0.3 }, { shared: { name: 'Luxembourg' } }]]));
+  // A location the user set while the request was on its way wins.
+  state.observer = { lat: 1, lon: 2, alt: 0 };
+  await app.adoptSharedObserver();
+  assert.equal(saved.length, 1);
+
+  const label = { textContent: '' };
+  const home = { textContent: '', classList: { toggle() {} }, hidden: false };
+  const button = { attributes: {}, classList: { toggle() {} }, setAttribute(name, value) { this.attributes[name] = value; } };
+  const nodes = { 'observer-open': button, 'observer-label': label, 'home-location-label': home, 'home-location': home };
+  const view = actualFunctions(['renderObserverLabel'], {
+    byId: (id) => nodes[id], savedPlaceName: () => '', shortCoordinate: (value, north) => `${value}° ${north}`,
+    state: { observer: { lat: 49.61, lon: 6.13, alt: 0.3 }, sharedObserver: { name: 'Luxembourg' } },
+  });
+  view.renderObserverLabel();
+  assert.equal(home.textContent, 'From Luxembourg (from khonsu setup)');
+  assert.equal(label.textContent, 'Luxembourg');
+  assert.match(button.attributes['aria-label'], /Luxembourg \(from khonsu setup\)/);
+  const unnamed = actualFunctions(['renderObserverLabel'], {
+    byId: (id) => nodes[id], savedPlaceName: () => 'Somewhere saved', shortCoordinate: (value, north) => `${value}° ${north}`,
+    state: { observer: { lat: 49.61, lon: 6.13, alt: 0.3 }, sharedObserver: { name: '' } },
+  });
+  unnamed.renderObserverLabel();
+  assert.equal(home.textContent, 'From 49.61° N, 6.13° E (from khonsu setup)');
+
+  // saveObserver keeps a shared default out of the browser's storage.
+  const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(!shared\) \{\s*if \(observer\) storage\.setItem\('khonsu\.observer'/);
+  assert.deepEqual(written, []);
+});
+
+// A minimal element that keeps its children and text, for the pass row and detail.
+function textNode(tag, className = '', textContent = '') {
+  return {
+    tag, className, children: [], attributes: {}, dataset: {},
+    get textContent() { return textContent + this.children.map((child) => typeof child === 'string' ? child : child.textContent).join(''); },
+    set textContent(value) { textContent = value; },
+    append(...nodes) { this.children.push(...nodes); },
+    setAttribute(name, value) { this.attributes[name] = value; },
+  };
+}
+
+test('visible pass rows show one brightness word, marked as an estimate', () => {
+  const app = actualFunctions(['passElevation'], { element: textNode, brightnessWord });
+  const row = (brightness) => app.passElevation({ maximum_elevation_deg: 47.4, visible: { brightness } });
+  const bright = row({ magnitude: -1.2, label: 'bright' });
+  assert.equal(bright.textContent, 'up to 47° · estimated brightness: bright');
+  assert.ok(bright.children.some((node) => node.className === 'sr-only' && /estimated/.test(node.textContent)));
+  assert.equal(row(undefined).textContent, 'up to 47°');
+  // A pass you can't see keeps its reason and no word.
+  assert.equal(app.passElevation({ maximum_elevation_deg: 12, visible: null, reason: 'Too low' }).textContent, 'up to 12° · too low');
+});
+
+test('the pass detail gives the magnitude, says estimate and explains it', () => {
+  const app = actualFunctions(['brightnessBlock'], { element: textNode, brightnessWord, brightnessDetail, brightnessExplanation });
+  const known = app.brightnessBlock({ magnitude: -3.84, label: 'very bright' });
+  assert.match(known.textContent, /^Very bright · magnitude −3\.8 at its highest · estimate/);
+  assert.match(known.textContent, /About this estimate.*flares, tumbling/);
+  const unknown = app.brightnessBlock(null);
+  assert.match(unknown.textContent, /^Brightness unknown/);
+  assert.match(unknown.textContent, /Why unknown\?.*does not guess/);
 });

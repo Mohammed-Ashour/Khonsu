@@ -271,21 +271,27 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
         nodes.push(element('p', 'note', 'The pictures in this lesson need live data and WebGL, so the globe stays as it is.'));
       }
     }
+    // Close sits with the step count at the top; Back and Next stay pinned at the bottom,
+    // where the thumb and the eye arrive after reading the step.
     const actions = element('div', 'lesson-actions');
-    const back = button('Back', 'text-button', () => go(current.step - 1));
+    const back = button('Back', 'btn', () => go(current.step - 1));
     back.disabled = !current.applied || current.step === 0;
     const last = current.step === total - 1;
-    const next = button(last ? 'Finish' : 'Next', 'primary-button', () => (last ? stop() : go(current.step + 1)));
+    const next = button(last ? 'Finish' : 'Next', 'btn btn-primary', () => (last ? stop() : go(current.step + 1)));
     next.disabled = !current.applied;
-    actions.append(button('Close', 'text-button lesson-close', stop), back, next);
+    actions.append(back, next);
     const header = element('header', 'lesson-header');
     const progress = element('div', 'lesson-progress');
-    progress.append(element('p', '', current.applied ? `${lesson.story ? 'Story' : 'Lesson'}, step ${current.step + 1} of ${total}` : 'Scene not applied'));
-    if (browseSatellites) progress.append(button('Satellites', 'text-button', browseSatellites));
-    header.append(actions, progress, heading);
+    progress.append(element('p', 'lesson-step', current.applied ? `Step ${current.step + 1} of ${total}` : 'Scene not applied'));
+    if (browseSatellites) progress.append(button('Back to satellites', 'btn btn-ghost btn-sm', browseSatellites));
+    progress.append(button('Close', 'btn btn-ghost btn-sm lesson-close', stop));
+    const bar = element('div', 'lesson-bar');
+    bar.setAttribute('aria-hidden', 'true');
+    bar.style?.setProperty?.('--progress', `${((current.step + 1) / total) * 100}%`);
+    header.append(progress, bar, heading);
     const body = element('div', 'lesson-body');
     body.append(...nodes);
-    card.replaceChildren(header, body);
+    card.replaceChildren(header, body, actions);
     body.scrollTop = scrollTop;
     card.hidden = false;
     if (focusKey) {
@@ -306,7 +312,7 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
     } else {
       // Keep an existing lesson and scene, even when starting a different lesson fails.
       current ??= { lesson, step, answer: null, compareOn: 0, applied: false };
-      current.error = `This scene needs another satellite, but all tracking slots are full. Remove a satellite from Tracked, then retry, or close the lesson. ${current.applied ? 'Your current scene has not changed.' : 'No lesson scene has been applied.'}`;
+      current.error = `This scene needs another satellite, but all tracking slots are full. Remove one of your satellites, then retry, or close the lesson. ${current.applied ? 'Your current scene has not changed.' : 'No lesson scene has been applied.'}`;
       current.pendingStep = step;
       current.pendingLesson = lesson;
     }

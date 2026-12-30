@@ -105,6 +105,26 @@ export function readStoredObserver(storage) {
   }
 }
 
+// The location saved by `khonsu setup` or the TUI, offered by /api/v1/settings, as a default
+// for a browser that has none. A location saved in this browser always wins, so nothing is
+// requested when there is one. Any failure (an older server, a server that is not on
+// loopback and so shares nothing, a network error, a malformed answer) means no default.
+// Resolves to { observer, name } or null.
+export async function sharedObserver({ storage, fetchSettings }) {
+  if (readStoredObserver(storage)) return null;
+  try {
+    const settings = await fetchSettings();
+    const saved = settings?.observer;
+    if (typeof saved?.lat !== 'number' || typeof saved?.lon !== 'number') return null;
+    const { observer } = parseObserver({ lat: saved.lat, lon: saved.lon, alt: typeof saved.alt === 'number' ? saved.alt : 0 });
+    if (!observer) return null;
+    const name = typeof saved.name === 'string' ? saved.name.trim().slice(0, 80) : '';
+    return { observer, name };
+  } catch {
+    return null;
+  }
+}
+
 export function filterSatellites(items, query) {
   const needle = query.trim().toLowerCase();
   if (!needle) return items;
@@ -446,4 +466,87 @@ export function explanationView(explanation) {
         .map((src) => ({ label: String(src.label || 'Source'), title: String(src.title || src.label || 'Source'), url: src.url })),
     }));
   return items.length ? { chips, items } : null;
+}
+
+// Answer-first wording for passes ------------------------------------------------------
+
+const COMPASS_WORDS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+
+// "southwest" rather than "SW": what a newcomer says when pointing.
+export function compassWord(azimuth) {
+  const normalized = ((azimuth % 360) + 360) % 360;
+  return COMPASS_WORDS[Math.round(normalized / 45) % 8];
+}
+
+function zoneParts(time, utc) {
+  const parts = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23', timeZone: utc ? 'UTC' : undefined }).formatToParts(time);
+  const get = (type) => parts.find((part) => part.type === type)?.value;
+  return { day: Date.parse(`${get('year')}-${get('month')}-${get('day')}T00:00:00Z`) / 86400000, hour: Number(get('hour')) % 24 };
+}
+
+function weekday(time, utc) {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: utc ? 'UTC' : undefined }).format(time);
+}
+
+// "tonight", "tomorrow", "Thursday" or a date, in the displayed time zone. A small-hours pass
+// seen from the evening before belongs to tonight, which is how people plan a night out.
+export function relativeDay(time, now, utc) {
+  const at = zoneParts(time, utc);
+  const today = zoneParts(now, utc);
+  const days = at.day - today.day;
+  if (days === 0) return at.hour >= 17 || (at.hour < 5 && today.hour < 5) ? 'tonight' : 'today';
+  if (days === 1 && today.hour >= 12) return at.hour < 5 ? 'tonight' : at.hour < 12 ? 'tomorrow morning' : 'tomorrow';
+  if (days === 1) return 'tomorrow';
+  if (days === -1) return 'yesterday';
+  if (days > 1 && days < 7) return weekday(time, utc);
+  return formatDay(time, utc);
+}
+
+// Why a pass is not a viewing window, from what the plan already knows: too low, in daylight
+// (outside every dark window), or otherwise in Earth's shadow. Visible passes return null.
+export function passReason(pass, darkWindows, minimumElevation = 10) {
+  if (pass.visible) return null;
+  if (pass.maximum_elevation_deg < minimumElevation) return 'Too low';
+  if (Array.isArray(darkWindows)) {
+    const peak = Date.parse(pass.maximum_at);
+    const dark = darkWindows.some((window) => window.start !== null && peak >= window.start && peak <= window.end);
+    if (!dark) return 'Daylight';
+  }
+  return 'In Earth’s shadow';
+}
+
+// The night a time belongs to, from noon to noon, as a day number in the displayed zone.
+function nightOf(time, utc) {
+  return zoneParts(time - 12 * 3600000, utc).day;
+}
+
+// Groups passes into nights (noon to noon), in order, each labelled for people:
+// "Tonight", "Tomorrow night", then the weekday.
+export function groupByNight(passes, now, utc) {
+  const current = nightOf(now, utc);
+  const groups = [];
+  for (const pass of passes) {
+    const start = Date.parse(pass.start);
+    const night = nightOf(start, utc);
+    let group = groups.at(-1);
+    if (!group || group.night !== night) {
+      const offset = night - current;
+      const label = offset <= 0 ? 'Tonight' : offset === 1 ? 'Tomorrow night' : `${weekday(start - 12 * 3600000, utc)} night`;
+      const evening = start - 12 * 3600000;
+      const day = (time) => formatDay(time, utc).replace(',', '');
+      group = { night, label, dates: `${day(evening)} – ${day(evening + 86400000)}`, passes: [] };
+      groups.push(group);
+    }
+    group.passes.push(pass);
+  }
+  return groups;
+}
+
+// Dark periods from the plan's tonight answers, as millisecond ranges. A missing window
+// (the Sun never gets low enough) is kept as { start: null }, so nothing counts as dark.
+export function darkWindowsOf(answers) {
+  return answers.map((answer) => {
+    const data = answer?.data ?? answer ?? {};
+    return data.dark_start && data.dark_end ? { start: Date.parse(data.dark_start), end: Date.parse(data.dark_end) } : { start: null, end: null };
+  });
 }

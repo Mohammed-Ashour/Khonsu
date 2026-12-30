@@ -6,7 +6,7 @@ Start with `khonsu plugin init summary` for Go or `khonsu plugin init summary --
 
 ## Machine output
 
-`predict`, `report`, `passes` and `tonight` accept `--format json --schema-version 1.0`. Each successful invocation writes one complete JSON document to stdout. Failure leaves stdout empty, writes a JSON error to stderr, and exits nonzero. Human diagnostics and logs also use stderr. Help remains readable text.
+`predict`, `report`, `passes` and `tonight` accept `--format json --schema-version 1.0`. `passes` and `tonight` also accept `--format ics` for [calendar files](#calendar-files). Each successful invocation writes one complete JSON document to stdout. Failure leaves stdout empty, writes a JSON error to stderr, and exits nonzero. Human diagnostics and logs also use stderr. Help remains readable text. `watch --format json` is the exception: it streams one compact `watch_alert` document per line, one per alert, and writes nothing when no alert is due ([pass alerts](watch.md)).
 
 ```bash
 khonsu predict --file examples/tui-demo/iss.tle \
@@ -22,7 +22,7 @@ khonsu passes --file examples/tui-demo/iss.tle \
 
 Use a catalog ID instead of `--file` for live retrieval. `--file -` reads a single satellite from stdin. Local inputs make no provider request. `viz --file` also supports multiple records. `--cache-dir` and `--cache-ttl` configure CLI retrieval; the default is the platform user cache with a 12-hour TTL. Retrieval time measures cache freshness, while the separate element epoch measures the age of the underlying orbital elements.
 
-[JSON Schema](schema-v1.json) defines the transport records. [Fixtures](fixtures/) include position, report, pass, tonight, track, look and error documents plus an intentionally invalid position. The schema permits unknown fields for compatible additions. Consumers must ignore unknown fields and warning codes. Breaking changes require a different major version and explicit selection. This host currently accepts exactly `1.0`.
+[JSON Schema](schema-v1.json) defines the transport records. [Fixtures](fixtures/) include position, report, pass, tonight, watch alert, track, look and error documents plus an intentionally invalid position. The schema permits unknown fields for compatible additions. Consumers must ignore unknown fields and warning codes. Breaking changes require a different major version and explicit selection. This host currently accepts exactly `1.0`.
 
 - Catalog IDs are decimal strings with one to nine digits. The element reader accepts legacy TLE and GP JSON. GP reports preserve the original object in `element_data`, leave `tle` empty and identify `source_format: "gp-json"`. See [GP JSON support](gp-elements.md).
 - Timestamps are RFC3339 UTC with `Z`. Propagation uses whole seconds; `evaluated_at` identifies the instant actually calculated.
@@ -31,6 +31,7 @@ Use a catalog ID instead of `--file` for live retrieval. `--file -` reads a sing
 - Pass records separate the requested window from estimated rise/set times. A clipped boundary has a null rise/set and a clipping flag. Empty passes are a successful result with `passes: []`.
 - Passes use the geometric zero-degree horizon. They are found at the declared step, then times and maxima are refined to one second, so a pass shorter than the step can be missed. Azimuths are true-north degrees. These are not optical visibility predictions. Planning is limited to 30 days, at least one-second steps and 250,000 samples.
 - `tonight` records list the visible part of each pass in the next dark window. Dark-window fields are null when the Sun stays above the limit for 24 hours. [Visibility estimates](visibility.md) define the criteria.
+- `watch_alert` records announce one viewing window shortly before it starts, with the lead time, the seconds until it starts and the same `pass` look points as `tonight`. They leave out the observer. The webhook payload is the same document.
 - `track` and `look` records are served only over HTTP. Track samples use the orbit export's field names, in km and km/s in the TEME frame, and have azimuth and elevation only when the request names an observer. Elevations in these two records can be negative.
 - Error records contain `kind: "error"`, `schema_version`, and an error code and message. `command_failed` covers CLI failures; `request_failed` covers HTTP failures. Both are failures, never empty successful results.
 
@@ -55,9 +56,26 @@ Normal child exit codes are preserved. Missing extensions return 127, lookup/lau
 
 Extensions run with the user's permissions and inherit the environment. Only install executables you trust. The host does not download, install, update or execute metadata probes for extensions. Extensions cannot register running TUI panels, replace data providers or inject in-process code.
 
+## Calendar files
+
+`passes` and `tonight` write an RFC 5545 iCalendar file with `--format ics`, and the HTTP routes do the same with `format=ics`. No extension is needed:
+
+```bash
+khonsu tonight --format ics > iss-tonight.ics
+khonsu passes 25544 --lat 51.48 --lon 0 --duration 72h --format ics > iss-passes.ics
+```
+
+- Each pass or viewing window is one event with UTC `DTSTART`/`DTEND`, CRLF line endings, lines folded at 75 octets and escaped text.
+- `tonight` events are viewing windows: the summary reads like `ISS visible · look SW`, and the description gives where it appears, how high it climbs and where it fades or ends, with elevations and minutes from the start. `passes` events are geometric passes, labelled as such (`ISS pass · look W, up to 53°`), with a note that they are not viewing windows.
+- Descriptions add a `Brightness:` line with the [estimate](visibility.md#brightness-estimate) where Khonsu has one: always for `tonight` (saying *unknown* when it has none), and for `passes` only when the highest point is sunlit in a dark sky.
+- Every description ends with "Brightness, weather and obstructions may prevent a sighting." Each event has a display reminder 10 minutes before it starts.
+- UIDs look like `25544-20261024T0530Z-visible@khonsu`: the catalog ID, the time of the highest point rounded to 30 minutes, and the kind. Exporting again after the elements update shifts times by seconds, and the rounding keeps the UID, so a calendar app updates the event instead of adding a copy. Passes of one satellite over one place are always more than 30 minutes apart. The web app's *Add to calendar* builds the same UID for a viewing window, so the same window from the CLI and the browser is one event. Both are tested against the cases in [`docs/fixtures/calendar-uids.json`](fixtures/calendar-uids.json).
+- Calendars never include the observer's coordinates, because calendar files are often synced or shared. The text output of `tonight` still prints them.
+- Warnings go to stderr as in text mode. An empty result is a valid calendar with no events. Failures write nothing to stdout and exit nonzero.
+
 ## Calendar example
 
-[The Python example](../examples/calendar/README.md) converts a pass-plan document to an iCalendar file using only the standard library at runtime. Install its console script in a virtual environment and add the environment's executable directory to PATH:
+`--format ics` now covers this natively. The example remains as a working extension to copy from. [The Python example](../examples/calendar/README.md) converts a pass-plan document to an iCalendar file using only the standard library at runtime. Install its console script in a virtual environment and add the environment's executable directory to PATH:
 
 ```bash
 python3 -m venv /tmp/khonsu-calendar

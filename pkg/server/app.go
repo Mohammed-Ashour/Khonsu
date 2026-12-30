@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Mohammed-Ashour/khonsu/internal/catalog"
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
+	"github.com/Mohammed-Ashour/khonsu/internal/ical"
 	"github.com/Mohammed-Ashour/khonsu/internal/orbit"
 	"github.com/Mohammed-Ashour/khonsu/internal/output"
 	"github.com/Mohammed-Ashour/khonsu/internal/sources"
@@ -84,6 +86,31 @@ func writeResult(w http.ResponseWriter, kind string, data any, provenance output
 	}
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintln(w, string(body))
+}
+
+// queryFormat reads format, which selects JSON (the default) or an iCalendar file.
+func queryFormat(r *http.Request) (string, error) {
+	switch format := r.URL.Query().Get("format"); format {
+	case "", "json":
+		return "json", nil
+	case "ics":
+		return format, nil
+	default:
+		return "", badRequest("format must be json or ics")
+	}
+}
+
+// writeCalendar sends a calendar as a download. Failures before this point
+// remain JSON errors, so clients can always read why a calendar is missing.
+func writeCalendar(w http.ResponseWriter, calendar ical.Calendar, filename string) {
+	body, err := calendar.Bytes()
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", ical.MediaType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	_, _ = w.Write(body)
 }
 
 // element is the validated satellite a versioned request names.
@@ -253,6 +280,11 @@ func (a api) reportV1(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
+	format, err := queryFormat(r)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
 	start, err := queryTime(r, "start")
 	if err != nil {
 		writeFailure(w, err)
@@ -266,6 +298,15 @@ func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
 	duration, err := queryDuration(r, "duration", 24*time.Hour, time.Minute, maxHTTPPassWindow)
 	if err != nil {
 		writeFailure(w, err)
+		return
+	}
+	minElevation, err := queryFloat(r, "min_elevation", 0)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if err := orbit.ValidateMinElevation(minElevation); err != nil {
+		writeFailure(w, requestError{http.StatusBadRequest, err})
 		return
 	}
 	step, err := queryDuration(r, "step", time.Minute, time.Second, time.Hour)
@@ -288,17 +329,30 @@ func (a api) passesV1(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := computeContext(r)
 	defer cancel()
-	passes, err := orbit.PlanPassesElementsContext(ctx, loaded.prop, obs, start, duration, step)
+	passes, err := orbit.PlanPassesAboveContext(ctx, loaded.prop, obs, start, duration, step, minElevation)
 	if err != nil {
+		writeFailure(w, err)
+		return
+	}
+	if err := output.AddPassBrightness(ctx, loaded.prop, obs, loaded.record.CatalogID, passes, minElevation); err != nil {
 		writeFailure(w, err)
 		return
 	}
 	warnings := append(loaded.warnings, output.DistantEpochWarning(loaded.provenance.ElementEpoch, start)...)
 	warnings = append(warnings, output.Warning{Code: "sampled_passes", Message: "Pass events are estimates, and a pass shorter than the sampling step can be missed."})
-	writeResult(w, "passes", output.PassPlanV1(loaded.record.CatalogID, obs, start, duration, step, passes), loaded.provenance, warnings)
+	if format == "ics" {
+		writeCalendar(w, output.PassesCalendar(loaded.record.Name, loaded.record.CatalogID, passes, time.Now()), output.ICSFilename(loaded.record.CatalogID, "passes", start))
+		return
+	}
+	writeResult(w, "passes", output.PassPlanV1(loaded.record.CatalogID, obs, start, duration, step, minElevation, passes), loaded.provenance, warnings)
 }
 
 func (a api) tonightV1(w http.ResponseWriter, r *http.Request) {
+	format, err := queryFormat(r)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
 	from, err := queryTime(r, "time")
 	if err != nil {
 		writeFailure(w, err)
@@ -341,8 +395,16 @@ func (a api) tonightV1(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	if err := orbit.AddVisibleBrightness(ctx, loaded.prop, obs, loaded.record.CatalogID, plan.Passes); err != nil {
+		writeFailure(w, err)
+		return
+	}
 	warnings := append(loaded.warnings, output.DistantEpochWarning(loaded.provenance.ElementEpoch, from)...)
-	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate. It does not consider weather, brightness or local obstructions."})
+	warnings = append(warnings, output.Warning{Code: "estimated_visibility", Message: "Visibility is a geometric estimate and brightness a rough one, given only for a few well-documented objects. Weather and local obstructions are not considered."})
+	if format == "ics" {
+		writeCalendar(w, output.TonightCalendar(loaded.record.Name, loaded.record.CatalogID, plan.Passes, time.Now()), output.ICSFilename(loaded.record.CatalogID, "tonight", from))
+		return
+	}
 	writeResult(w, "tonight", output.TonightV1(loaded.record.Name, loaded.record.CatalogID, obs, plan.Window, criteria, plan.Passes), loaded.provenance, warnings)
 }
 
@@ -532,12 +594,21 @@ type AppOptions struct {
 	CacheTTL time.Duration
 	// OnReady receives the base URL once the server accepts connections.
 	OnReady func(url string)
+	// Settings reads the settings saved by the CLI and TUI for /api/v1/settings.
+	// It is called on each request, so changes apply without a restart.
+	Settings func() (AppSettings, error)
 }
 
-// newAppHandler combines the JSON API with the web app's static files.
+// newAppHandler combines the JSON API with the web app's static files. Its
+// settings route never shares a saved observer.
 func newAppHandler(source elementSource, feeds *sources.Hub, ui fs.FS) http.Handler {
+	return appHandlerWithSettings(source, feeds, ui, settingsHandler(nil, false))
+}
+
+func appHandlerWithSettings(source elementSource, feeds *sources.Hub, ui fs.FS, settings http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", newHandler(source))
+	mux.Handle("/api/v1/settings", settings)
 	registerDataRoutes(mux, feeds)
 	mux.Handle("/", http.FileServerFS(ui))
 	return securityHeaders(mux)
@@ -575,10 +646,15 @@ func readOnlySameSite(next http.Handler) http.Handler {
 
 // guardLoopback adds the DNS-rebinding check when the listener is on loopback.
 func guardLoopback(listener net.Listener, handler http.Handler) http.Handler {
-	if tcp, ok := listener.Addr().(*net.TCPAddr); ok && tcp.IP.IsLoopback() {
+	if isLoopbackListener(listener) {
 		return loopbackHostsOnly(handler)
 	}
 	return handler
+}
+
+func isLoopbackListener(listener net.Listener) bool {
+	tcp, ok := listener.Addr().(*net.TCPAddr)
+	return ok && tcp.IP.IsLoopback()
 }
 
 // loopbackHostsOnly blocks DNS rebinding: a loopback server is only ever reached by
@@ -623,5 +699,6 @@ func ServeApp(ctx context.Context, options AppOptions) error {
 	if options.OnReady != nil {
 		options.OnReady(appURL(listener.Addr()))
 	}
-	return serveListener(ctx, listener, guardLoopback(listener, newAppHandler(source, feeds, options.UI)))
+	settings := settingsHandler(options.Settings, isLoopbackListener(listener))
+	return serveListener(ctx, listener, guardLoopback(listener, appHandlerWithSettings(source, feeds, options.UI, settings)))
 }

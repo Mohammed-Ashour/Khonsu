@@ -100,6 +100,9 @@ func expired(meta catalog.FetchMeta, loading bool) catalog.FetchMeta {
 }
 
 func formatAge(age time.Duration) string {
+	if age >= 48*time.Hour {
+		return fmt.Sprintf("%d days", int(age.Hours()/24))
+	}
 	if age >= 2*time.Hour {
 		return fmt.Sprintf("%d hours", int(age.Hours()))
 	}

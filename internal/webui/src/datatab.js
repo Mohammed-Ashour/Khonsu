@@ -27,6 +27,24 @@ export function createDataTab({ api, element, panel, selectedEntry, dataFailure,
   // Kind sections the user opened stay open when the tab repaints.
   const openKinds = new Set();
   let token = 0;
+  // One request per satellite at a time, shared by the tab and the header's one-line summary.
+  const inflight = new Map();
+
+  function load(id) {
+    if (cache.has(id)) return Promise.resolve(cache.get(id));
+    if (!inflight.has(id)) {
+      const request = Promise.resolve()
+        .then(() => api.satelliteData(id))
+        .then((response) => {
+          const answer = { response };
+          cache.set(id, answer);
+          return answer;
+        })
+        .finally(() => inflight.delete(id));
+      inflight.set(id, request);
+    }
+    return inflight.get(id);
+  }
 
   const note = (text) => element('p', 'note', text);
 
@@ -131,8 +149,7 @@ export function createDataTab({ api, element, panel, selectedEntry, dataFailure,
     panel.replaceChildren(note(LOADING));
     let answer;
     try {
-      answer = { response: await api.satelliteData(entry.id) };
-      cache.set(entry.id, answer);
+      answer = await load(entry.id);
     } catch (error) {
       if (error?.name === 'AbortError') return;
       answer = { error };
@@ -140,5 +157,15 @@ export function createDataTab({ api, element, panel, selectedEntry, dataFailure,
     if (current === token && selectedEntry()?.id === entry.id) paint(entry, answer);
   }
 
-  return { render };
+  // The first sourced sentence about a satellite, for the header's "what it is" line, or null.
+  async function describe(id) {
+    try {
+      const answer = await load(id);
+      return measuresView(answer.response)?.items[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  return { render, describe };
 }

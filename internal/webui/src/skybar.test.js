@@ -173,17 +173,17 @@ test('chip labels show loading, values, failure, live-off and no future launch',
   const loading = setup();
   const starting = loading.bar.start();
   await flush();
-  assert.equal(loading.kpChip().textContent, 'Kp …');
-  assert.equal(loading.launchChip().textContent, 'Launch …');
+  assert.equal(loading.kpChip().textContent, 'Space weather: …');
+  assert.equal(loading.launchChip().textContent, 'Next launch: …');
   loading.ok('spaceWeather', WEATHER);
   loading.ok('launches', LAUNCHES);
   await starting;
-  assert.equal(loading.kpChip().textContent, 'Kp 5.0');
-  assert.equal(loading.launchChip().textContent, `Launch ${launchLabel(
+  assert.equal(loading.kpChip().textContent, 'Space weather: geomagnetic storm', 'the word, with Kp in the popover');
+  assert.equal(loading.launchChip().textContent, `Next launch: Falcon 9 ${launchLabel(
     { name: 'Falcon 9', net: LAUNCHES[0].net, status: 'Go' },
     T0,
   )}`);
-  assert.equal(loading.launchChip().textContent, 'Launch in 9 h');
+  assert.equal(loading.launchChip().textContent, 'Next launch: Falcon 9 in 9 h');
 
   const failing = setup();
   const failingStart = failing.bar.start();
@@ -192,15 +192,15 @@ test('chip labels show loading, values, failure, live-off and no future launch',
   failing.fail('launches', 'down');
   await failingStart;
   await flush();
-  assert.equal(failing.kpChip().textContent, 'Kp unavailable');
-  assert.equal(failing.launchChip().textContent, 'Launch unavailable');
+  assert.equal(failing.kpChip().textContent, 'Space weather: unavailable');
+  assert.equal(failing.launchChip().textContent, 'Next launch: unavailable');
   failing.kpChip().fire('click');
   assert.equal(failing.kpChip().getAttribute('aria-expanded'), 'true');
 
   const off = setup({ live: false });
   await off.bar.start();
-  assert.equal(off.kpChip().textContent, 'Kp off');
-  assert.equal(off.launchChip().textContent, 'Launch off');
+  assert.equal(off.kpChip().textContent, 'Space weather: off');
+  assert.equal(off.launchChip().textContent, 'Next launch: off');
   off.launchChip().fire('click');
   assert.deepEqual(off.calls, []);
   assert.equal(off.popover.textContent, 'Next launchesLive data is off while serving a local file.');
@@ -211,7 +211,7 @@ test('chip labels show loading, values, failure, live-off and no future launch',
   none.ok('spaceWeather', WEATHER);
   none.ok('launches', [{ name: 'Old', net: '2026-11-08T00:00:00Z', status: 'Success' }]);
   await noneStart;
-  assert.equal(none.launchChip().textContent, 'Launch none listed');
+  assert.equal(none.launchChip().textContent, 'Next launch: none listed');
 });
 
 test('a null catalog is treated as live data', async () => {
@@ -334,11 +334,11 @@ test('a late response from a previous popover does not write into the one now op
 
 test('tick re-labels the launch chip from held data with no network call', async () => {
   const env = await startedWithData();
-  assert.equal(env.launchChip().textContent, 'Launch in 9 h');
+  assert.equal(env.launchChip().textContent, 'Next launch: Falcon 9 in 9 h');
   const before = env.calls.length;
   env.clock.now = Date.parse('2026-11-09T16:00:00Z');
   env.bar.tick();
-  assert.equal(env.launchChip().textContent, 'Launch in 4 h');
+  assert.equal(env.launchChip().textContent, 'Next launch: Falcon 9 in 4 h');
   assert.equal(env.calls.length, before);
 });
 
@@ -350,7 +350,7 @@ test('an AbortError is ignored and leaves the chip loading', async () => {
   env.abort('launches');
   await starting;
   await flush();
-  assert.equal(env.launchChip().textContent, 'Launch …');
+  assert.equal(env.launchChip().textContent, 'Next launch: …');
 });
 
 test('onKp gets the latest Kp after each weather response, and null when a refresh fails', async () => {
@@ -378,4 +378,14 @@ test('onKp gets null and no weather request is made while live data is off', asy
   await flush();
   assert.deepEqual(kps, [null]);
   assert.equal(env.calls.includes('spaceWeather'), false);
+});
+
+test('a launch chip names the rocket without its block or mission', async () => {
+  const env = setup();
+  const starting = env.bar.start();
+  await flush();
+  env.ok('spaceWeather', WEATHER);
+  env.ok('launches', [{ name: 'Falcon 9 Block 5 | Starlink Group 10-5', net: LAUNCHES[0].net, status: 'Go' }]);
+  await starting;
+  assert.equal(env.launchChip().textContent, 'Next launch: Falcon 9 in 9 h');
 });

@@ -1,6 +1,6 @@
 # What satellites measure
 
-The Data tab, `/api/v1/satellite-data` and `khonsu report` say what a satellite measures. Khonsu answers from its own notes in [`internal/knowledge/knowledge.json`](../internal/knowledge/knowledge.json), so the answer needs no provider request and works with `--file`.
+The web app's Instruments tab, `/api/v1/satellite-data` and `khonsu report` say what a satellite measures. Khonsu answers from its own notes in [`internal/knowledge/knowledge.json`](../internal/knowledge/knowledge.json), so the answer needs no provider request and works with `--file`.
 
 The notes are written by hand. A satellite that isn't listed is "not described yet": Khonsu never guesses from a name.
 

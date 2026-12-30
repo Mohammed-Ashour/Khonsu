@@ -1,10 +1,10 @@
-// Drag handles that resize the catalog and inspector columns. Widths live in CSS custom
+// Drag handles that resize the reading column (and, where present, a details column). Widths live in CSS custom
 // properties on the app, are kept within limits that leave the globe room, and are saved
 // in this browser. Each handle is a focusable separator, so the arrow keys work too.
 
 const STORAGE_KEY = 'khonsu.panels';
 export const PANELS = {
-  catalog: { variable: '--catalog-width', initial: 268, min: 200, max: 480, label: 'Resize the reading column' },
+  catalog: { variable: '--catalog-width', initial: 360, min: 300, max: 600, label: 'Resize the reading column' },
   inspector: { variable: '--inspector-width', initial: 320, min: 280, max: 640, label: 'Resize the satellite details' },
 };
 // The globe keeps at least this much width between the two columns.
@@ -51,9 +51,11 @@ export function keyWidth(name, key, shift, width) {
 export function createResizers({ root, handles, storage, windowWidth = () => window.innerWidth }) {
   const widths = readWidths(storage);
   const other = (name) => (name === 'catalog' ? 'inspector' : 'catalog');
+  // A panel without a handle is not on screen, so it takes no room from the globe.
+  const otherWidth = (name) => (handles[other(name)] ? widths[other(name)] : 0);
 
   function apply(name, width, save = true) {
-    widths[name] = clampWidth(name, width, windowWidth(), widths[other(name)]);
+    widths[name] = clampWidth(name, width, windowWidth(), otherWidth(name));
     root.style.setProperty(PANELS[name].variable, `${widths[name]}px`);
     const handle = handles[name];
     handle.setAttribute('aria-valuenow', String(widths[name]));

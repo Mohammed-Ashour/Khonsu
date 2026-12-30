@@ -4,7 +4,8 @@ import { isAbort } from './api.js';
 const LOADING = 'Loading…';
 const LIVE_OFF_NOTE = 'Live data is off while serving a local file.';
 
-// Two chips in the top bar, each opening a small popover. Only one popover is open at a time.
+// Two plain-language conditions on the Sky home, each opening a small popover with the
+// numbers behind it. Only one popover is open at a time.
 // Every request is kept in a store so that chips, popovers and the session cache share one state.
 // onKp(kp) gets the latest Kp after each successful space weather response, and null on failure or while live data is off.
 export function createSkyBar({ api, element, feedCredit, dataFailure, dataTime, catalog, chips, popover, onKp = () => {}, now = Date.now }) {
@@ -58,7 +59,8 @@ export function createSkyBar({ api, element, feedCredit, dataFailure, dataTime, 
     if (!liveData) return 'off';
     if (weather.feed) {
       const kp = latestKp(weather.feed.data);
-      return kp === null ? 'unavailable' : kp.toFixed(1);
+      // The word first; the Kp number is in the popover.
+      return kp === null ? 'unavailable' : describeKp(kp).toLowerCase();
     }
     return weather.error && !weather.pending ? 'unavailable' : '…';
   }
@@ -68,9 +70,15 @@ export function createSkyBar({ api, element, feedCredit, dataFailure, dataTime, 
     if (launches.feed) {
       const instant = now();
       const next = nextLaunch(launches.feed.data, instant);
-      return next ? launchLabel(next, instant) : 'none listed';
+      return next ? `${rocketName(next.name)} ${launchLabel(next, instant)}` : 'none listed';
     }
     return launches.error && !launches.pending ? 'unavailable' : '…';
+  }
+
+  // "Falcon 9 Block 5 | Starlink Group 10-5" reads as "Falcon 9".
+  function rocketName(name) {
+    const rocket = String(name ?? '').split('|')[0].trim().replace(/\s+Block\s+\S+$/i, '').trim();
+    return rocket || 'A launch';
   }
 
   function setChipText() {
@@ -266,8 +274,8 @@ export function createSkyBar({ api, element, feedCredit, dataFailure, dataTime, 
     started = true;
     kpStrong = element('strong', null, '…');
     launchStrong = element('strong', null, '…');
-    kpChip = chipButton('Kp ', kpStrong, 'weather');
-    launchChip = chipButton('Launch ', launchStrong, 'launch');
+    kpChip = chipButton('Space weather: ', kpStrong, 'weather');
+    launchChip = chipButton('Next launch: ', launchStrong, 'launch');
     chips.append(kpChip, launchChip);
     popover.hidden = true;
 
