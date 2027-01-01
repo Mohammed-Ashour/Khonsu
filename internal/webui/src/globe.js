@@ -389,7 +389,8 @@ export function createGlobe(container, { onPick, onSelect }) {
     // No samples means nothing to draw (decayed satellite, stale elements). Keep any previous
     // body rather than install one whose empty samples would throw in update() every frame.
     if (!Array.isArray(track?.samples) || track.samples.length === 0) return;
-    removeTrack(id);
+    // Build everything before touching the previous body, so a malformed track that throws
+    // mid-construction cannot leave the globe without one.
     const positions = new Float32Array(track.samples.length * 3);
     track.samples.forEach((sample, index) => {
       const position = scenePosition(sample);
@@ -400,9 +401,10 @@ export function createGlobe(container, { onPick, onSelect }) {
     const line = new Line(geometry, new LineBasicMaterial({ color, transparent: true, opacity: 0.4 }));
     line.frustumCulled = false;
     const marker = new Mesh(new SphereGeometry(0.014, 16, 12), new MeshBasicMaterial({ color }));
+    const sun = scenePosition(track.sun_km);
+    removeTrack(id);
     scene.add(line, marker);
     bodies.set(id, { line, marker, track });
-    const sun = scenePosition(track.sun_km);
     sunlight.position.copy(sun.normalize().multiplyScalar(10));
     update(lastTime);
   }

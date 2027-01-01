@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { createLessonPlayer } from './lesson.js';
 import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
+import { trackProblem } from './logic.js';
 
 // main.js boots the browser on import. Evaluate its exact functions without booting it.
 const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
@@ -34,7 +35,7 @@ test('satellite labels face inward rather than clipping into the camera tools', 
   const app = actualFunctions(['renderLabel'], {
     byId: (id) => id === 'scene' ? { clientWidth: 390 } : label,
     globe: { selectedScreenPosition: () => position }, selectedEntry: () => ({ name: 'NAVSTAR 75', track: {} }),
-  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0]);
+  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0] + '\nlet labelSide = null;');
   app.renderLabel();
   position = { x: 75, y: 280 };
   app.renderLabel();
@@ -55,8 +56,8 @@ test('the label side is sticky inside the band around the midpoint and switches 
   const app = actualFunctions(['renderLabel'], {
     byId: (id) => id === 'scene' ? { clientWidth: 390 } : label,
     globe: { selectedScreenPosition: () => position }, selectedEntry: () => ({ name: 'NAVSTAR 75', track: {} }),
-  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0]);
-  const mid = 390 / 2; // 195; the 24px band spans offsets -12..+12
+  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0] + '\nlet labelSide = null;');
+  const mid = 390 / 2; // 195; the 20px band spans offsets -10..+10
   const sideAt = (x) => {
     position = { x, y: 280 };
     app.renderLabel();
@@ -64,16 +65,37 @@ test('the label side is sticky inside the band around the midpoint and switches 
   };
   assert.equal(sideAt(mid + 40), true, 'clearly right of the midpoint puts the label on the left');
   // Follow mode pins the marker to the midpoint; noise inside the band must not flip the side.
-  for (const offset of [0.0001, -0.0001, 5, -5, 11.9, -11.9, 12, -12, 0]) {
+  for (const offset of [0.0001, -0.0001, 5, -5, 9.9, -9.9, 10, -10, 0]) {
     assert.equal(sideAt(mid + offset), true, `no flip inside the band at offset ${offset}`);
   }
-  assert.equal(sideAt(mid - 12.1), false, 'clearly past the band switches the side');
-  for (const offset of [0, 11, -11, 6, -6]) {
+  assert.equal(sideAt(mid - 10.1), false, 'clearly past the band switches the side');
+  for (const offset of [0, 9, -9, 6, -6]) {
     assert.equal(sideAt(mid + offset), false, `the new side is kept inside the band at offset ${offset}`);
   }
-  assert.equal(sideAt(mid + 12.1), true, 'switching back works the same way');
+  assert.equal(sideAt(mid + 10.1), true, 'switching back works the same way');
   assert.equal(sideAt(mid + 100), true, 'outside the band the plain midpoint rule applies');
   assert.equal(sideAt(mid - 100), false, 'outside the band the plain midpoint rule applies');
+});
+
+test('the label side initializes from the marker position and resets when hidden', () => {
+  const classes = new Set();
+  const label = { style: {}, hidden: true, classList: {
+    contains: (name) => classes.has(name),
+    toggle: (name, value) => { if (value) classes.add(name); else classes.delete(name); },
+  } };
+  let position = { x: 200, y: 280 }; // midpoint 195, offset +5: inside the band
+  const app = actualFunctions(['renderLabel'], {
+    byId: (id) => id === 'scene' ? { clientWidth: 390 } : label,
+    globe: { selectedScreenPosition: () => position }, selectedEntry: () => ({ name: 'NAVSTAR 75', track: {} }),
+  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0] + '\nlet labelSide = null;');
+  app.renderLabel();
+  assert.equal(classes.has('is-left'), true, 'the first show inside the band takes the side from the offset sign');
+  position = null;
+  app.renderLabel();
+  assert.equal(label.hidden, true);
+  position = { x: 190, y: 280 }; // offset -5, still inside the band
+  app.renderLabel();
+  assert.equal(classes.has('is-left'), false, 'a re-show inside the band re-initializes from the offset sign');
 });
 
 const TRANSIENT_IDS = ['pick-hint', 'sky-popover', 'group-popover', 'search-popover', 'menu-popover'];
@@ -362,7 +384,7 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
   const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 } };
   const homes = [];
   const app = actualFunctions(['addSatellite', 'showSatellite', 'loadTrack'], {
-    state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout,
+    state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout, trackProblem,
     select: (id) => { state.selected = id; },
     globe: { setTrack() {}, select() {}, home: (id) => homes.push(id) },
     lessonPlayer: { holdsCamera: () => false }, refreshHomePlans() {}, noteFreshness() {},
@@ -372,20 +394,26 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
   assert.equal(app.showSatellite('25544', { frame: true }), true);
   assert.equal(entry.framePending, true);
   assert.deepEqual(homes, []);
-  pending.resolve({ data: { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z' }] } });
+  pending.resolve({ data: { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 7000, y: 0, z: 0 }], sun_km: { x: 1, y: 0, z: 0 } } });
   await loading;
   assert.deepEqual(homes, ['25544']);
   assert.equal(entry.framePending, false);
 });
 
-for (const [label, data] of [['empty samples', { name: 'ISS', samples: [] }], ['missing samples', { name: 'ISS' }]]) {
+for (const [label, data, message] of [
+  ['empty samples', { name: 'ISS', samples: [] }, 'The server returned no track samples for this time window.'],
+  ['missing samples', { name: 'ISS' }, 'The server returned no track samples for this time window.'],
+  ['a malformed sample', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: NaN, y: 0, z: 0 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['an unparseable sample time', { name: 'ISS', samples: [{ time: 'not-a-time', x: 1, y: 2, z: 3 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['a missing sun position', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3 }] }, 'The server returned a track without a sun position.'],
+]) {
   test(`loadTrack rejects ${label} and keeps the previous track`, async () => {
     const previous = { samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3 }] };
     const entry = { id: '25544', track: previous, error: null, loading: false };
     const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
     const installed = [];
     const app = actualFunctions(['loadTrack'], {
-      state,
+      state, trackProblem,
       api: { track: async () => ({ data, provenance: { cache_status: 'fresh' }, warnings: [] }) },
       globe: { setTrack: (...args) => installed.push(args), select() {}, home() {} },
       clearTimeout, setTimeout: () => 0,
@@ -396,7 +424,7 @@ for (const [label, data] of [['empty samples', { name: 'ISS', samples: [] }], ['
     await app.loadTrack(entry);
     assert.equal(entry.track, previous, 'the previous track stays shown');
     assert.deepEqual(installed, [], 'globe.setTrack never sees the invalid track');
-    assert.equal(entry.error, 'The server returned no track samples for this time window.');
+    assert.equal(entry.error, message);
     assert.equal(entry.loading, false);
   });
 }

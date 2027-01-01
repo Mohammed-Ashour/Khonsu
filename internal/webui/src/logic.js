@@ -161,6 +161,22 @@ export function sunlitAt(samples, time) {
 // Indexes of the samples covering one whole orbit around a time, for drawing it.
 // The orbit is centred on the time, but slides to stay within the samples, so a
 // satellite near the start or end of the window still shows a complete orbit.
+// Why a track from the server cannot be drawn, or null when it can. The globe interpolates
+// sample positions every frame and setTrack reads the sun vector, so anything missing or
+// non-finite would throw or paint NaN instead of failing the load cleanly.
+export function trackProblem(track) {
+  const samples = track?.samples;
+  if (!Array.isArray(samples) || samples.length === 0) return 'The server returned no track samples for this time window.';
+  for (const sample of samples) {
+    if (!sample || !Number.isFinite(sample.x) || !Number.isFinite(sample.y) || !Number.isFinite(sample.z) || !Number.isFinite(Date.parse(sample.time))) {
+      return 'The server returned a malformed track sample.';
+    }
+  }
+  const sun = track.sun_km;
+  if (!sun || !Number.isFinite(sun.x) || !Number.isFinite(sun.y) || !Number.isFinite(sun.z)) return 'The server returned a track without a sun position.';
+  return null;
+}
+
 export function trailRange(samples, time, periodMinutes) {
   if (!samples.length) return { first: 0, count: 0 };
   const period = periodMinutes * 60000;

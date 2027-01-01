@@ -3,7 +3,7 @@ import { createGlobe } from './globe.js';
 import { createLayers } from './layers.js';
 import {
   annotatePasses, compassWord, darkWindowsOf, groupByNight, passReason, relativeDay, planWarnings, buildUrlState, canonicalId, clamp, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCoordinate, formatCountdown, formatDay, formatDuration,
-  dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, validId, windowFrom, zoneLabel,
+  dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, trackProblem, validId, windowFrom, zoneLabel,
 } from './logic.js';
 import { sampleAt } from '../../../pkg/templates/viewer-state.js';
 import { renderSky, skySummary } from './sky.js';
@@ -27,7 +27,8 @@ const DEFAULT_ID = '25544';
 const TRACK_RETRY_MS = 60000;
 const COUNTDOWN_REFRESH_MS = 15000;
 // Width of the band around the scene midpoint inside which the satellite label keeps its side.
-const LABEL_SIDE_BAND_PX = 24;
+// +/-10px keeps the 10px offset transform plus the label's max-width inside the scene.
+const LABEL_SIDE_BAND_PX = 20;
 const PLAN_HOURS = 48;
 const GROUP_HEAD_START_MS = 1500;
 const byId = (id) => document.getElementById(id);
@@ -160,11 +161,11 @@ async function loadTrack(entry) {
   try {
     const result = await api.track(entry.id, state.window.start, state.observer);
     if (state.tracked.get(entry.id) !== entry) return;
-    // A decayed satellite or stale elements can come back with no samples; installing that
-    // would throw in the globe on every frame, so fail the load and keep the previous track.
-    if (!Array.isArray(result.data?.samples) || result.data.samples.length === 0) {
-      throw new Error('The server returned no track samples for this time window.');
-    }
+    // A decayed satellite or stale elements can come back with no usable samples; installing
+    // that would throw or draw NaN in the globe on every frame, so fail the load and keep
+    // the previous track.
+    const problem = trackProblem(result.data);
+    if (problem) throw new Error(problem);
     entry.track = result.data;
     entry.name = result.data.name || entry.name;
     entry.provenance = result.provenance;
@@ -1454,12 +1455,16 @@ function renderTimeline() {
   byId('time-current').textContent = text;
 }
 
+// The side the satellite label is drawn on; null until the first visible render chooses one.
+let labelSide = null;
+
 function renderLabel() {
   const label = byId('sat-label');
   const position = globe?.selectedScreenPosition();
   const entry = selectedEntry();
   if (!position || !entry?.track) {
     label.hidden = true;
+    labelSide = null; // the next show chooses the side fresh from the marker's position
     return;
   }
   label.hidden = false;
@@ -1468,9 +1473,8 @@ function renderLabel() {
   // would flip the side every frame. Inside the band the label keeps its current side;
   // outside it the plain midpoint rule applies, as before.
   const offset = position.x - byId('scene').clientWidth / 2;
-  const wasLeft = label.classList.contains('is-left');
-  const isLeft = Math.abs(offset) <= LABEL_SIDE_BAND_PX / 2 ? wasLeft : offset > 0;
-  if (isLeft !== wasLeft) label.classList.toggle('is-left', isLeft);
+  if (labelSide === null || Math.abs(offset) > LABEL_SIDE_BAND_PX / 2) labelSide = offset > 0;
+  if (label.classList.contains('is-left') !== labelSide) label.classList.toggle('is-left', labelSide);
   label.style.left = `${position.x}px`;
   label.style.top = `${position.y}px`;
 }

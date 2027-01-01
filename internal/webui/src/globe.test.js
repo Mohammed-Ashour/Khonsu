@@ -124,6 +124,29 @@ test('setTrack installs no body for a track without samples', () => {
   assert.equal(bodies.has('60133'), false, 'no body is installed for the empty track');
 });
 
+test('setTrack keeps the previous body when a malformed track throws mid-construction', () => {
+  const source = readFileSync(new URL('./globe.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function setTrack(');
+  const end = source.indexOf('\n  function removeTrack(', start);
+  const existing = { line: {}, marker: {} };
+  const bodies = new Map([['25544', existing]]);
+  let removed = 0;
+  const context = vm.createContext({
+    bodies, lastTime: 0, removeTrack: () => { removed += 1; },
+    scenePosition: (p) => new Vector3(p.x, p.y, p.z),
+    BufferGeometry, BufferAttribute, Line, LineBasicMaterial, Mesh, SphereGeometry, MeshBasicMaterial,
+    scene: { add() {} },
+    sunlight: { position: new Vector3() },
+    update() {},
+  });
+  // No sun_km: scenePosition(undefined) throws while building, which must happen before
+  // removeTrack runs, so the previously installed body survives.
+  assert.throws(() => vm.runInContext(source.slice(start, end) + `
+    setTrack('25544', { samples: [{ x: 7000, y: 0, z: 0 }, { x: 0, y: 7000, z: 0 }] }, 0xff0000);`, context), TypeError);
+  assert.equal(removed, 0, 'the previous body is never removed');
+  assert.equal(bodies.get('25544'), existing, 'the previous body stays installed');
+});
+
 test('setTrack still installs the line and marker for a track with samples', () => {
   const source = readFileSync(new URL('./globe.js', import.meta.url), 'utf8');
   const start = source.indexOf('  function setTrack(');
