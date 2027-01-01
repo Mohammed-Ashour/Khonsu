@@ -165,8 +165,12 @@ async function loadTrack(entry) {
     // that would throw or draw NaN in the globe on every frame, so fail the load and keep
     // the previous track.
     const problem = trackProblem(result.data);
-    if (problem) throw new Error(problem);
+    if (problem) {
+      entry.permanent = true; // deterministic: an automatic retry would never fix it
+      throw new Error(problem);
+    }
     entry.track = result.data;
+    entry.permanent = false;
     entry.name = result.data.name || entry.name;
     entry.provenance = result.provenance;
     entry.warnings = result.warnings;
@@ -182,9 +186,13 @@ async function loadTrack(entry) {
     if (isAbort(error)) return;
     // Keep any track already shown: a passing failure should not lose the satellite.
     entry.error = providerMessage(error.message);
-    entry.retryTimer = setTimeout(() => {
-      if (state.tracked.get(entry.id) === entry && entry.error) loadTrack(entry);
-    }, TRACK_RETRY_MS);
+    // Deterministic failures (empty or malformed tracks) will never succeed on retry and
+    // would keep hitting the provider every minute; only transient errors retry automatically.
+    if (!entry.permanent) {
+      entry.retryTimer = setTimeout(() => {
+        if (state.tracked.get(entry.id) === entry && entry.error) loadTrack(entry);
+      }, TRACK_RETRY_MS);
+    }
   } finally {
     if (entry.request === request) entry.loading = false;
     if (state.tracked.get(entry.id) === entry && entry.request === request) {
@@ -1286,15 +1294,21 @@ function announce(message) {
 // Your satellites' next viewing windows, for the home list. The selected satellite's full
 // plan has its own request; these ask only for the viewing windows, and only this server.
 const homePlans = new Map();
+// Bumped whenever the plans map is cleared or a refresh starts, so a superseded refresh
+// (for example one still running for a previous observer) stops instead of installing
+// stale plans into the cleared map.
+let homePlansGeneration = 0;
 
 async function refreshHomePlans(force = false) {
   if (!state.observer) {
     homePlans.clear();
     return;
   }
+  const generation = ++homePlansGeneration;
   const observer = state.observer;
   for (const id of homePlans.keys()) if (!state.tracked.has(id)) homePlans.delete(id);
   for (const entry of [...state.tracked.values()]) {
+    if (generation !== homePlansGeneration) return;
     if (!entry.track) continue;
     const key = `${entry.id}|${observer.lat}|${observer.lon}|${observer.alt}`;
     const held = homePlans.get(entry.id);
@@ -1318,6 +1332,7 @@ async function refreshHomePlans(force = false) {
       if (isAbort(error)) continue;
       plan.error = providerMessage(error.message);
     }
+    if (generation !== homePlansGeneration) return; // a newer refresh owns the map now
     plan.loading = false;
     if (homePlans.get(entry.id) === plan) renderTracked();
   }
@@ -1552,6 +1567,7 @@ function saveObserver(observer, { shared = null } = {}) {
   // Cloud cover belongs to the old location, and any request still running for it is dropped.
   state.clouds = null;
   homePlans.clear();
+  homePlansGeneration += 1; // stop any refresh still running for the previous observer
   renderObserverLabel();
   renderAuroraLine();
   reloadAllTracks();

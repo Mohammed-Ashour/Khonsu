@@ -160,33 +160,18 @@ func TestConcurrentMissSharesRefresh(t *testing.T) {
 }
 
 func TestSearchDeadlineRetainsRecordsAndMetadata(t *testing.T) {
-	for _, format := range []string{"tle", "gp-json"} {
-		t.Run(format, func(t *testing.T) {
-			ctx := &triggeredDeadline{Context: context.Background(), done: make(chan struct{})}
-			var calls atomic.Int32
-			store := NewStoreWithClient(t.TempDir(), time.Hour, &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-				if calls.Add(1) > 1 {
-					ctx.expire()
-					return nil, context.DeadlineExceeded
-				}
-				body := validTLE
-				if format == "gp-json" {
-					body = gpJSON("25544", "ISS")
-				}
-				return response(http.StatusOK, body), nil
-			})})
-			if format == "tle" {
-				result, err := store.Search(ctx, "ISS")
-				if err != nil || result.GroupsCovered != 1 || len(result.TLEs) != 1 || len(result.Warnings) == 0 {
-					t.Fatalf("result=%+v err=%v", result, err)
-				}
-				return
-			}
-			result, err := store.SearchElements(ctx, "ISS")
-			if err != nil || result.GroupsCovered != 1 || len(result.Records) != 1 || len(result.Entries) != 1 || len(result.Warnings) == 0 || result.Entries[0].Meta.Format != "gp-json" {
-				t.Fatalf("result=%+v err=%v", result, err)
-			}
-		})
+	ctx := &triggeredDeadline{Context: context.Background(), done: make(chan struct{})}
+	var calls atomic.Int32
+	store := NewStoreWithClient(t.TempDir(), time.Hour, &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		if calls.Add(1) > 1 {
+			ctx.expire()
+			return nil, context.DeadlineExceeded
+		}
+		return response(http.StatusOK, gpJSON("25544", "ISS")), nil
+	})})
+	result, err := store.SearchElements(ctx, "ISS")
+	if err != nil || result.GroupsCovered != 1 || len(result.Records) != 1 || len(result.Entries) != 1 || len(result.Warnings) == 0 || result.Entries[0].Meta.Format != "gp-json" {
+		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }
 

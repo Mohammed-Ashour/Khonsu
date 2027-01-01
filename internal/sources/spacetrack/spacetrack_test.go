@@ -73,6 +73,35 @@ func TestRejectedAccountNamesNoSecret(t *testing.T) {
 	}
 }
 
+func TestBrokenLoginResponseDoesNotAuthenticate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{"truncated body", func(w http.ResponseWriter, r *http.Request) {
+			// Declaring more than is written makes the body read fail mid-way.
+			w.Header().Set("Content-Length", "100")
+			w.Write([]byte(`""`))
+		}},
+		{"oversized body", func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(strings.Repeat("x", maxLoginResponse+1)))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(tc.handler)
+			defer server.Close()
+			c := NewWithAccount(feed.NewClient(t.TempDir()), server.URL, "me", "secret")
+			err := c.CheckLogin(context.Background())
+			if err == nil || errors.Is(err, feed.ErrCredentialsRejected) {
+				t.Fatalf("err = %v, want a login failure that is not a rejected account", err)
+			}
+			if !c.login.loggedIn.IsZero() {
+				t.Fatal("a broken login response marked the account as logged in")
+			}
+		})
+	}
+}
+
 func TestUnreachableSpaceTrackIsNotARejectedAccount(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	url := server.URL

@@ -7,10 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Mohammed-Ashour/khonsu/internal/elements"
 )
 
 const validTLE = "ISS (ZARYA)\n" +
@@ -361,5 +364,124 @@ func TestCelestrakRefusalIsReadable(t *testing.T) {
 	}
 	if err := celestrakRefusal([]byte(`[{"OBJECT_NAME":"ISS (ZARYA)"}]`)); err != nil {
 		t.Fatalf("JSON was refused: %v", err)
+	}
+}
+
+// expiringContext reports DeadlineExceeded once done is closed.
+type expiringContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c *expiringContext) Done() <-chan struct{} { return c.done }
+func (c *expiringContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func TestSearchElementsMatchesCaseInsensitivelyAndDedupesCanonicalIDs(t *testing.T) {
+	groups := []Group{{Name: "Alpha"}, {Name: "Beta"}}
+	fetch := func(_ context.Context, name string) ([]elements.Record, FetchMeta, error) {
+		switch name {
+		case "Alpha":
+			return []elements.Record{
+				{CatalogID: "25544", Name: "ISS (ZARYA)"},
+				{CatalogID: "AB123", Name: "Mixed Case ID"},
+			}, FetchMeta{Format: "gp-json"}, nil
+		case "Beta":
+			return []elements.Record{
+				{CatalogID: "025544", Name: "ISS duplicate with padded ID"},
+				{CatalogID: "48274", Name: "CSS"},
+			}, FetchMeta{Format: "gp-json"}, nil
+		}
+		return nil, FetchMeta{}, errors.New("unknown group " + name)
+	}
+	// Names and catalog IDs match regardless of case; matching catalog IDs
+	// case-sensitively was the drift between the sources.
+	for _, query := range []string{"iss", "ISS", "zArYa", "ab123", "AB123"} {
+		result, err := SearchElements(context.Background(), groups, query, fetch)
+		if err != nil {
+			t.Fatalf("%q: %v", query, err)
+		}
+		if len(result.Records) == 0 {
+			t.Errorf("%q: no records", query)
+		}
+	}
+	// The padded duplicate in Beta is deduped against Alpha's record.
+	result, err := SearchElements(context.Background(), groups, "", fetch)
+	if err != nil || len(result.Records) != 3 || len(result.Entries) != 3 || result.GroupsCovered != 2 || result.GroupsTotal != 2 {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if result.Records[0].CatalogID != "25544" {
+		t.Fatalf("first record = %+v", result.Records[0])
+	}
+}
+
+func TestSearchElementsWarnsPerGroupAndFailsWhenNothingIsCovered(t *testing.T) {
+	groups := []Group{{Name: "Alpha"}, {Name: "Beta"}, {Name: "Gamma"}}
+	fetch := func(_ context.Context, name string) ([]elements.Record, FetchMeta, error) {
+		switch name {
+		case "Alpha":
+			return []elements.Record{{CatalogID: "25544", Name: "ISS"}}, FetchMeta{Warning: "saved data is old"}, nil
+		case "Beta":
+			return nil, FetchMeta{}, errors.New("provider down")
+		default:
+			return []elements.Record{{CatalogID: "48274", Name: "CSS"}}, FetchMeta{}, nil
+		}
+	}
+	result, err := SearchElements(context.Background(), groups, "", fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.GroupsCovered != 2 || result.GroupsTotal != 3 {
+		t.Fatalf("coverage = %d/%d", result.GroupsCovered, result.GroupsTotal)
+	}
+	want := []string{"Alpha: saved data is old", "Beta: provider down"}
+	if !slices.Equal(result.Warnings, want) {
+		t.Fatalf("warnings = %v, want %v", result.Warnings, want)
+	}
+	failAll := func(context.Context, string) ([]elements.Record, FetchMeta, error) {
+		return nil, FetchMeta{}, errors.New("provider down")
+	}
+	if _, err := SearchElements(context.Background(), groups, "", failAll); err == nil {
+		t.Fatal("expected an error when no group could be fetched")
+	}
+}
+
+func TestSearchElementsDeadlineKeepsPartialResultsButCancellationDoesNot(t *testing.T) {
+	groups := []Group{{Name: "Alpha"}, {Name: "Beta"}}
+	ctx := &expiringContext{Context: context.Background(), done: make(chan struct{})}
+	fetch := func(_ context.Context, name string) ([]elements.Record, FetchMeta, error) {
+		if name == "Alpha" {
+			close(ctx.done)
+			return []elements.Record{{CatalogID: "25544", Name: "ISS"}}, FetchMeta{}, nil
+		}
+		return nil, FetchMeta{}, errors.New("unreachable")
+	}
+	result, err := SearchElements(ctx, groups, "", fetch)
+	if err != nil {
+		t.Fatalf("deadline with coverage: %v", err)
+	}
+	if result.GroupsCovered != 1 || len(result.Records) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	if !slices.Contains(result.Warnings, "search deadline exceeded; results are partial") {
+		t.Fatalf("warnings = %v", result.Warnings)
+	}
+	// Explicit cancellation returns an error even with earlier coverage.
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	fetchCancel := func(_ context.Context, name string) ([]elements.Record, FetchMeta, error) {
+		if name == "Alpha" {
+			cancel()
+			return []elements.Record{{CatalogID: "25544", Name: "ISS"}}, FetchMeta{}, nil
+		}
+		return nil, FetchMeta{}, errors.New("unreachable")
+	}
+	if _, err := SearchElements(cancelCtx, groups, "", fetchCancel); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation error = %v", err)
 	}
 }

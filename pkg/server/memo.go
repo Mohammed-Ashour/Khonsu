@@ -20,7 +20,11 @@ const (
 	// With nothing saved a caller is waiting, so the provider is tried again sooner.
 	loadRetryAfter = 30 * time.Second
 	// Enough for a page of tracks without crowding the provider.
-	maxProviderRequests   = 4
+	maxProviderRequests = 4
+	// Pending loads wait for a provider slot, so they are bounded as well: a
+	// burst of distinct cold IDs must not stack unbounded goroutines, timers
+	// and inFlight entries while cancelled requests leave them behind.
+	maxPendingLoads       = 4 * maxProviderRequests
 	maxRememberedFailures = 256
 )
 
@@ -60,6 +64,8 @@ type memoSource struct {
 	lastFailed map[string]time.Time
 	lastErrors map[string]error
 	slots      chan struct{}
+	// pendingLimit bounds inFlight, so queued loads cannot grow without limit.
+	pendingLimit int
 }
 
 // newMemoSource stops background refreshes when base is canceled.
@@ -68,7 +74,7 @@ func newMemoSource(base context.Context, source liveSource, ttl time.Duration) *
 		source: source, saved: source, ttl: ttl, base: base,
 		groups: map[string]memoEntry[[]elements.Record]{}, elements: map[string]memoEntry[elements.Record]{},
 		inFlight: map[string]chan struct{}{}, lastFailed: map[string]time.Time{}, lastErrors: map[string]error{},
-		slots: make(chan struct{}, maxProviderRequests),
+		slots: make(chan struct{}, maxProviderRequests), pendingLimit: maxPendingLoads,
 	}
 }
 
@@ -133,20 +139,28 @@ func outcome(meta catalog.FetchMeta, store func()) loadOutcome {
 	return loadOutcome{store: store}
 }
 
+// errLoadQueueFull rejects a cold load when too many loads are already pending.
+var errLoadQueueFull = errors.New("too many element loads are already pending")
+
 // load runs fetch once per key, detached from any one caller's context. A failure
 // is recorded, so background refreshes back off and waiting callers can report it.
-func (m *memoSource) load(key string, fetch func(context.Context) loadOutcome) <-chan struct{} {
+// Pending loads are bounded: a full queue returns errLoadQueueFull instead of
+// stacking another goroutine, timer and inFlight entry.
+func (m *memoSource) load(key string, fetch func(context.Context) loadOutcome) (<-chan struct{}, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if done, ok := m.inFlight[key]; ok {
-		return done
+		return done, nil
 	}
 	// An earlier load may have finished since the caller looked, so check again
 	// under the lock rather than asking the provider a second time.
 	if m.holdsFresh(key) {
 		done := make(chan struct{})
 		close(done)
-		return done
+		return done, nil
+	}
+	if len(m.inFlight) >= m.pendingLimit {
+		return nil, errLoadQueueFull
 	}
 	done := make(chan struct{})
 	m.inFlight[key] = done
@@ -168,7 +182,7 @@ func (m *memoSource) load(key string, fetch func(context.Context) loadOutcome) <
 		delete(m.inFlight, key)
 		close(done)
 	}()
-	return done
+	return done, nil
 }
 
 // runLoad contains panics, because this goroutine is outside net/http's recovery.
@@ -223,8 +237,9 @@ func (m *memoSource) refreshInBackground(key string, fetch func(context.Context)
 	if hasFailed && time.Since(failed) < refreshRetryAfter {
 		return false
 	}
-	m.load(key, fetch)
-	return true
+	// A full queue skips the refresh; the saved entry is still served.
+	_, err := m.load(key, fetch)
+	return err == nil
 }
 
 func (m *memoSource) lastError(key string) error {
@@ -243,34 +258,7 @@ func (m *memoSource) SearchElements(ctx context.Context, query string) (catalog.
 	if err != nil {
 		return catalog.ElementSearchResult{}, err
 	}
-	result := catalog.ElementSearchResult{GroupsTotal: len(groups)}
-	seen := map[string]bool{}
-	for _, group := range groups {
-		if err := ctx.Err(); err != nil {
-			break
-		}
-		records, meta, err := m.FetchGroupElements(ctx, group.Name)
-		if err != nil {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %v", group.Name, err))
-			continue
-		}
-		result.GroupsCovered++
-		for _, record := range records {
-			key := canonicalElementID(record.CatalogID)
-			if !seen[key] && (containsFold(record.Name, query) || strings.Contains(record.CatalogID, query)) {
-				seen[key] = true
-				result.Records = append(result.Records, record)
-				result.Entries = append(result.Entries, catalog.ElementEntry{Record: record, Meta: meta})
-			}
-		}
-	}
-	if err := ctx.Err(); err != nil && (!errors.Is(err, context.DeadlineExceeded) || result.GroupsCovered == 0) {
-		return result, err
-	}
-	if result.GroupsCovered == 0 && result.GroupsTotal > 0 {
-		return result, errors.New("search could not fetch any satellite groups")
-	}
-	return result, nil
+	return catalog.SearchElements(ctx, groups, query, m.FetchGroupElements)
 }
 
 func (m *memoSource) storeElement(key string, entry memoEntry[elements.Record]) {
@@ -305,6 +293,15 @@ func (m *memoSource) fetchElement(key string) func(context.Context) loadOutcome 
 	}
 }
 
+// queueFullError answers a rejected cold load with a retryable status and a
+// Retry-After hint, while cached entries keep being served.
+func queueFullError(err error) error {
+	return retryLater{
+		requestError: requestError{http.StatusTooManyRequests, err},
+		retryAfter:   int(loadRetryAfter / time.Second),
+	}
+}
+
 func (m *memoSource) FetchElementByNorad(ctx context.Context, id string) (elements.Record, catalog.FetchMeta, error) {
 	key := canonicalElementID(id)
 	loadKey := "element:" + key
@@ -330,7 +327,10 @@ func (m *memoSource) FetchElementByNorad(ctx context.Context, id string) (elemen
 	if err := m.recentFailure(loadKey); err != nil {
 		return elements.Record{}, catalog.FetchMeta{}, err
 	}
-	done := m.load(loadKey, fetch)
+	done, err := m.load(loadKey, fetch)
+	if err != nil {
+		return elements.Record{}, catalog.FetchMeta{}, queueFullError(err)
+	}
 	select {
 	case <-done:
 	case <-ctx.Done():
@@ -396,7 +396,10 @@ func (m *memoSource) FetchGroupElements(ctx context.Context, name string) ([]ele
 	if err := m.recentFailure(loadKey); err != nil {
 		return nil, catalog.FetchMeta{}, err
 	}
-	done := m.load(loadKey, fetch)
+	done, err := m.load(loadKey, fetch)
+	if err != nil {
+		return nil, catalog.FetchMeta{}, queueFullError(err)
+	}
 	select {
 	case <-done:
 	case <-ctx.Done():

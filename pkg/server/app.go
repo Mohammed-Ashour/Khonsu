@@ -54,6 +54,17 @@ func (e requestError) Error() string { return e.err.Error() }
 
 func (e requestError) Unwrap() error { return e.err }
 
+// retryLater rejects a request that can succeed once load frees up, such as a
+// full pending-load queue. It unwraps to its requestError, so every status
+// mapping that honors requestError keeps working, and writeFailure adds the
+// Retry-After header.
+type retryLater struct {
+	requestError
+	retryAfter int // seconds
+}
+
+func (e retryLater) Unwrap() error { return e.requestError }
+
 func badRequest(format string, args ...any) error {
 	return requestError{http.StatusBadRequest, fmt.Errorf(format, args...)}
 }
@@ -61,9 +72,15 @@ func badRequest(format string, args ...any) error {
 func writeFailure(w http.ResponseWriter, err error) {
 	status := http.StatusUnprocessableEntity
 	var failure requestError
+	var retry retryLater
 	var pathErr *fs.PathError
 	var linkErr *os.LinkError
 	switch {
+	case errors.As(err, &retry):
+		status = retry.status
+		if retry.retryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(retry.retryAfter))
+		}
 	case errors.As(err, &failure):
 		status = failure.status
 	case errors.Is(err, context.DeadlineExceeded):
@@ -571,14 +588,12 @@ func (s fileSource) FetchElementByNorad(_ context.Context, id string) (elements.
 	return elements.Record{}, catalog.FetchMeta{}, requestError{http.StatusNotFound, fmt.Errorf("NORAD ID %s is not in the local file", id)}
 }
 
-func (s fileSource) SearchElements(_ context.Context, query string) (catalog.ElementSearchResult, error) {
-	result := catalog.ElementSearchResult{GroupsCovered: 1, GroupsTotal: 1}
-	for _, record := range s.records {
-		if containsFold(record.Name, query) || containsFold(record.CatalogID, query) {
-			result.Records = append(result.Records, record)
-		}
+func (s fileSource) SearchElements(ctx context.Context, query string) (catalog.ElementSearchResult, error) {
+	groups, err := s.FetchGroups()
+	if err != nil {
+		return catalog.ElementSearchResult{}, err
 	}
-	return result, nil
+	return catalog.SearchElements(ctx, groups, query, s.FetchGroupElements)
 }
 
 // AppOptions configures the web app server.
@@ -594,6 +609,12 @@ type AppOptions struct {
 	CacheTTL time.Duration
 	// OnReady receives the base URL once the server accepts connections.
 	OnReady func(url string)
+	// AllowedHosts lists extra Host names the server answers to, beyond
+	// localhost and its own bind IPs. Set it when a reverse proxy (tailscale
+	// serve, nginx) forwards requests with the public hostname in the Host
+	// header; the KHONSU_ALLOWED_HOSTS environment variable (comma-separated)
+	// adds more.
+	AllowedHosts []string
 	// Settings reads the settings saved by the CLI and TUI for /api/v1/settings.
 	// It is called on each request, so changes apply without a restart.
 	Settings func() (AppSettings, error)
@@ -644,12 +665,18 @@ func readOnlySameSite(next http.Handler) http.Handler {
 	})
 }
 
-// guardLoopback adds the DNS-rebinding check when the listener is on loopback.
+// guardLoopback applies the Host allowlist on every listener. The name is
+// historical: the check used to wrap loopback listeners only, but a wildcard
+// bind sees arbitrary Host headers too, so the allowlist now applies everywhere.
 func guardLoopback(listener net.Listener, handler http.Handler) http.Handler {
-	if isLoopbackListener(listener) {
-		return loopbackHostsOnly(handler)
-	}
-	return handler
+	return guardHosts(listener, handler, nil)
+}
+
+// guardHosts blocks DNS rebinding whatever the bind address: the server only
+// answers to localhost names, loopback and its own bind IPs, plus explicitly
+// allowed hostnames for reverse proxies that keep the original Host header.
+func guardHosts(listener net.Listener, handler http.Handler, extra []string) http.Handler {
+	return hostAllowlist(allowedHosts(listener, extra), handler)
 }
 
 func isLoopbackListener(listener net.Listener) bool {
@@ -657,22 +684,56 @@ func isLoopbackListener(listener net.Listener) bool {
 	return ok && tcp.IP.IsLoopback()
 }
 
-// loopbackHostsOnly blocks DNS rebinding: a loopback server is only ever reached by
-// a loopback name, so any other Host header comes from a page pretending to be one.
-func loopbackHostsOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if name, _, err := net.SplitHostPort(host); err == nil {
-			host = name
+// allowedHostsEnv lists extra hostnames the server answers to, comma-separated.
+// A reverse proxy such as tailscale serve forwards the public hostname in the
+// Host header, which must be allowed explicitly.
+const allowedHostsEnv = "KHONSU_ALLOWED_HOSTS"
+
+// allowedHosts builds the Host allowlist for a listener: the localhost name,
+// any loopback IP literal, the listener's own bind IPs, and the extra hostnames
+// from the caller and the KHONSU_ALLOWED_HOSTS environment variable.
+func allowedHosts(listener net.Listener, extra []string) map[string]bool {
+	allowed := map[string]bool{"localhost": true}
+	for _, host := range extra {
+		if host = normalizeHost(host); host != "" {
+			allowed[host] = true
 		}
-		host = strings.Trim(host, "[]")
+	}
+	for _, host := range strings.Split(os.Getenv(allowedHostsEnv), ",") {
+		if host = normalizeHost(host); host != "" {
+			allowed[host] = true
+		}
+	}
+	if tcp, ok := listener.Addr().(*net.TCPAddr); ok && !tcp.IP.IsUnspecified() {
+		allowed[tcp.IP.String()] = true
+	}
+	return allowed
+}
+
+// hostAllowlist answers only allowed Host headers. A wildcard bind (including a
+// Docker-published loopback port) sees arbitrary Host headers, and after DNS
+// rebinding an attacker's cross-site request would pass the Sec-Fetch-Site
+// check, so the allowlist applies independently of the listener interface.
+func hostAllowlist(allowed map[string]bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := normalizeHost(r.Host)
 		ip := net.ParseIP(host)
-		if !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
-			http.Error(w, "This server only answers on its loopback address", http.StatusForbidden)
+		if !allowed[host] && (ip == nil || !ip.IsLoopback()) {
+			http.Error(w, "This server only answers on its own addresses", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// normalizeHost strips surrounding space, the port and brackets, and lowercases
+// a Host header.
+func normalizeHost(host string) string {
+	host = strings.TrimSpace(host)
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return strings.ToLower(strings.Trim(host, "[]"))
 }
 
 // appURL gives an address a browser can open. A wildcard bind has no address of
@@ -700,5 +761,6 @@ func ServeApp(ctx context.Context, options AppOptions) error {
 		options.OnReady(appURL(listener.Addr()))
 	}
 	settings := settingsHandler(options.Settings, isLoopbackListener(listener))
-	return serveListener(ctx, listener, guardLoopback(listener, appHandlerWithSettings(source, feeds, options.UI, settings)))
+	handler := appHandlerWithSettings(source, feeds, options.UI, settings)
+	return serveListener(ctx, listener, guardHosts(listener, handler, options.AllowedHosts))
 }

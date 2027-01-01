@@ -72,6 +72,34 @@ func (s *State) Mark(id, observer string, peak time.Time, sink string, at time.T
 	s.Entries = append(s.Entries, Entry{CatalogID: id, Observer: observer, Peak: peak.UTC(), Sink: sink, SentAt: at.UTC()})
 }
 
+// absorb records entries loaded from the state file that are not already
+// present. Check reloads the file under the interprocess lock so entries
+// another watcher saved count as sent, and absorb keeps this watcher's own
+// marks alongside them instead of replacing either side.
+func (s *State) absorb(entries []Entry) {
+	seen := make(map[entryKey]struct{}, len(s.Entries)+len(entries))
+	for _, e := range s.Entries {
+		seen[keyOf(e)] = struct{}{}
+	}
+	for _, e := range entries {
+		k := keyOf(e)
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		s.Entries = append(s.Entries, e)
+	}
+}
+
+// entryKey identifies an entry by its fields. Times are formatted rather than
+// compared as time.Time, so zone or monotonic differences cannot split one
+// entry into two.
+type entryKey struct{ id, observer, sink, peak, sentAt string }
+
+func keyOf(e Entry) entryKey {
+	return entryKey{e.CatalogID, e.Observer, e.Sink, e.Peak.UTC().Format(time.RFC3339Nano), e.SentAt.UTC().Format(time.RFC3339Nano)}
+}
+
 // Prune drops entries for passes long over.
 func (s *State) Prune(now time.Time) {
 	kept := s.Entries[:0]

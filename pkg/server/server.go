@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/Mohammed-Ashour/go-satellite-v2/pkg/satellite"
@@ -162,6 +161,18 @@ func (a api) positionV1(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnprocessableEntity, err)
 		return
 	}
+	epoch, err := record.Time()
+	if err != nil {
+		fail(http.StatusUnprocessableEntity, err)
+		return
+	}
+	p := provenanceFor(record, meta, epoch)
+	// Propagating far from the element epoch returns garbage, so reject it as
+	// the other versioned routes do, before computing anything.
+	if err := (element{provenance: p}).withinEpochRange(instant); err != nil {
+		fail(http.StatusBadRequest, err)
+		return
+	}
 	state, err := prop.At(instant)
 	if err != nil {
 		fail(http.StatusUnprocessableEntity, err)
@@ -171,12 +182,6 @@ func (a api) positionV1(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnprocessableEntity, err)
 		return
 	}
-	epoch, err := record.Time()
-	if err != nil {
-		fail(http.StatusUnprocessableEntity, err)
-		return
-	}
-	p := provenanceFor(record, meta, epoch)
 	var warnings []output.Warning
 	if meta.Warning != "" {
 		warnings = append(warnings, output.Warning{Code: "stale_elements", Message: meta.Warning})
@@ -197,10 +202,6 @@ func upstreamStatus(err error) int {
 		return failure.status
 	}
 	return http.StatusBadGateway
-}
-
-func containsFold(value, query string) bool {
-	return strings.Contains(strings.ToLower(value), strings.ToLower(query))
 }
 
 func writeJSON(w http.ResponseWriter, value any) {

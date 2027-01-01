@@ -137,7 +137,9 @@ type Result struct {
 
 // Check looks for windows due within the lead time and delivers them once per
 // sink. Element and sink failures are joined in the error after every
-// satellite and sink has been tried.
+// satellite and sink has been tried. The state file's interprocess lock is
+// held across the whole check, so overlapping watchers that share the file
+// cannot deliver the same alert or lose each other's entries.
 func (w *Watcher) Check(ctx context.Context) (Result, error) {
 	now := w.Clock.Now().UTC()
 	recheck := w.Recheck
@@ -147,6 +149,25 @@ func (w *Watcher) Check(ctx context.Context) (Result, error) {
 	result := Result{Next: now.Add(recheck)}
 	observer := ObserverKey(w.Observer.Lat, w.Observer.Lon)
 	var failures []error
+	if w.State.path != "" {
+		// Serialise check-deliver-save across processes: a second watcher
+		// waits here until the first finishes, then reloads below and sees
+		// what the first saved. The kernel releases the lock if the holder
+		// exits, so a crashed watcher never blocks the next one.
+		lock, err := lockState(w.State.path)
+		if err != nil {
+			return result, err
+		}
+		defer func() { _ = lock.Unlock() }()
+		// Reload under the lock: another watcher may have saved entries
+		// after this one loaded the file, and those count as sent. absorb
+		// keeps this watcher's own marks alongside them.
+		loaded, err := LoadState(w.State.path)
+		if err != nil {
+			failures = append(failures, err)
+		}
+		w.State.absorb(loaded.Entries)
+	}
 	for _, id := range w.IDs {
 		target, err := w.Load(ctx, id)
 		if err != nil {

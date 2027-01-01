@@ -2,11 +2,11 @@
 package spacetrack
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -30,6 +30,10 @@ const (
 const (
 	recordTTL   = time.Hour
 	sessionLife = time.Hour
+	// maxLoginResponse bounds the login reply, which is a tiny JSON status. A
+	// larger body is not a real answer, and a truncated one must not count as
+	// a successful login, so the reply is read within this bound and in full.
+	maxLoginResponse = 64 << 10
 )
 
 // Info describes and credits this source.
@@ -116,13 +120,23 @@ func (c *Client) logIn(ctx context.Context) error {
 		return errors.New("could not reach Space-Track to log in")
 	}
 	defer response.Body.Close()
-	var buffer bytes.Buffer
-	_, _ = buffer.ReadFrom(response.Body)
 	// An outage must not count as a bad account, which pauses the source for hours.
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden {
 		return fmt.Errorf("Space-Track login returned HTTP %d", response.StatusCode)
 	}
-	if response.StatusCode != http.StatusOK || strings.Contains(buffer.String(), "Failed") {
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("Space-Track did not accept the account: %w", feed.ErrCredentialsRejected)
+	}
+	// Only a 200 reply's body decides anything, so only it is read, and within
+	// the bound above: a read failure or an oversized reply is not a login.
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxLoginResponse+1))
+	if err != nil {
+		return errors.New("could not read the Space-Track login response")
+	}
+	if int64(len(body)) > maxLoginResponse {
+		return errors.New("Space-Track login response is too large")
+	}
+	if strings.Contains(string(body), "Failed") {
 		return fmt.Errorf("Space-Track did not accept the account: %w", feed.ErrCredentialsRejected)
 	}
 	account.loggedIn = c.feed.Now()

@@ -394,7 +394,7 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
   assert.equal(app.showSatellite('25544', { frame: true }), true);
   assert.equal(entry.framePending, true);
   assert.deepEqual(homes, []);
-  pending.resolve({ data: { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 7000, y: 0, z: 0 }], sun_km: { x: 1, y: 0, z: 0 } } });
+  pending.resolve({ data: { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 7000, y: 0, z: 0, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }], sun_km: { x: 1, y: 0, z: 0 } } });
   await loading;
   assert.deepEqual(homes, ['25544']);
   assert.equal(entry.framePending, false);
@@ -403,9 +403,10 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
 for (const [label, data, message] of [
   ['empty samples', { name: 'ISS', samples: [] }, 'The server returned no track samples for this time window.'],
   ['missing samples', { name: 'ISS' }, 'The server returned no track samples for this time window.'],
-  ['a malformed sample', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: NaN, y: 0, z: 0 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
-  ['an unparseable sample time', { name: 'ISS', samples: [{ time: 'not-a-time', x: 1, y: 2, z: 3 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
-  ['a missing sun position', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3 }] }, 'The server returned a track without a sun position.'],
+  ['a malformed sample', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: NaN, y: 0, z: 0, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['an unparseable sample time', { name: 'ISS', samples: [{ time: 'not-a-time', x: 1, y: 2, z: 3, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['a missing geodetic field', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3, latitude_deg: 0, longitude_deg: 0, altitude_km: 400 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['a missing sun position', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }] }, 'The server returned a track without a sun position.'],
 ]) {
   test(`loadTrack rejects ${label} and keeps the previous track`, async () => {
     const previous = { samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3 }] };
@@ -428,6 +429,72 @@ for (const [label, data, message] of [
     assert.equal(entry.loading, false);
   });
 }
+
+test('a permanent track failure sets the error but schedules no automatic retry', async () => {
+  const entry = { id: '25544', track: null, error: null, loading: false };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+  const timers = [];
+  const app = actualFunctions(['loadTrack'], {
+    state, trackProblem,
+    api: { track: async () => ({ data: { name: 'ISS', samples: [] }, provenance: { cache_status: 'fresh' }, warnings: [] }) },
+    globe: { setTrack() {}, select() {}, home() {} },
+    clearTimeout, setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isAbort: () => false, providerMessage: (message) => message,
+    noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+    renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+  }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+  await app.loadTrack(entry);
+  assert.equal(entry.error, 'The server returned no track samples for this time window.');
+  assert.equal(entry.permanent, true);
+  assert.deepEqual(timers, [], 'a deterministic failure never retries into the provider');
+});
+
+test('a transient track failure still schedules the automatic retry', async () => {
+  const entry = { id: '25544', track: null, error: null, loading: false };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+  const timers = [];
+  const app = actualFunctions(['loadTrack'], {
+    state, trackProblem,
+    api: { track: async () => { throw new Error('network down'); } },
+    globe: { setTrack() {}, select() {}, home() {} },
+    clearTimeout, setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isAbort: () => false, providerMessage: (message) => message,
+    noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+    renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+  }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+  await app.loadTrack(entry);
+  assert.equal(entry.error, 'network down');
+  assert.equal(timers.length, 1, 'a transient failure keeps the automatic retry');
+});
+
+test('a superseded home-plan refresh stops instead of installing old-observer plans', async () => {
+  const first = deferred();
+  const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const state = {
+    observer: { lat: 1, lon: 2, alt: 0 },
+    tracked: new Map([['25544', { id: '25544', track: {} }], ['60133', { id: '60133', track: {} }]]),
+  };
+  const app = actualFunctions(['refreshHomePlans'], {
+    state,
+    api: { nextVisible: (id) => (id === '25544' ? first.promise : Promise.resolve({ data: { passes: [], dark_start: null, dark_end: null } })) },
+    isAbort: (error) => error?.name === 'AbortError',
+    providerMessage: (message) => message,
+    renderTracked() {},
+  }, [
+    source.match(/^const PASS_REFRESH_MS = .*$/m)[0],
+    source.match(/^const PLAN_HOURS = .*$/m)[0],
+    'const homePlans = new Map();',
+    'let homePlansGeneration = 0;',
+    'globalThis.plans = homePlans;',
+    'globalThis.supersede = () => { homePlansGeneration += 1; homePlans.clear(); };',
+  ].join('\n'));
+  const running = app.refreshHomePlans();
+  app.supersede(); // the user saved a new observer: map cleared, generation bumped
+  state.observer = { lat: 50, lon: 6, alt: 0 };
+  first.reject(abort); // the new observer's request aborts the old one through the shared api key
+  await running;
+  assert.equal(app.plans.size, 0, 'the superseded refresh installed nothing into the cleared map');
+});
 
 // Drives the real frame() by hand, with its module-level timers and a readable frameFailed.
 function frameFixture({ state, globe, needsNewWindow = () => false, setWindowAround = () => {} }) {

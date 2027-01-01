@@ -37,7 +37,7 @@ The `watch_alert` record holds `name`, `catalog_id`, `summary`, `alert_at`, `lea
 
 ## Repeats, failures and exit codes
 
-Sent alerts are remembered in `watch/alerts.json` inside the cache directory (`--cache-dir`, by default the platform user cache shared with the other commands). Each entry has the catalog ID, the time of the pass's highest point, the destination and a short hash of your rounded location instead of the coordinates. Refreshed elements move a pass by seconds, so an alert counts as sent when a recorded peak is within 10 minutes. Entries are dropped after two days. A damaged file is replaced with a warning.
+Sent alerts are remembered in `watch/alerts.json` inside the cache directory (`--cache-dir`, by default the platform user cache shared with the other commands). Each entry has the catalog ID, the time of the pass's highest point, the destination and a short hash of your rounded location instead of the coordinates. Refreshed elements move a pass by seconds, so an alert counts as sent when a recorded peak is within 10 minutes. Entries are dropped after two days. A damaged file is replaced with a warning. A sidecar `watch/alerts.json.lock` file coordinates overlapping watchers (for example cron plus a daemon) so the same pass is never alerted twice; it is left in place between runs and needs no cleanup.
 
 If a destination fails, the others still receive the alert, and only the failed one is tried again: after a minute in long-running mode, or on the next `--once` run. Elements come from the shared catalog cache, which asks CelesTrak only when its copy is older than `--cache-ttl` (12 hours by default). When retrieval fails, a long-running watcher backs off from one minute up to 30 minutes.
 

@@ -76,6 +76,36 @@ func TestVersionedPositionAndInvalidIDWithoutNetwork(t *testing.T) {
 	}
 }
 
+func TestPositionV1RejectsOutOfRangeTimeLikeReport(t *testing.T) {
+	cache := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(cache, "norad"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := os.ReadFile("../../examples/tui-demo/iss.tle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "norad", "25544.tle"), payload, 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := newHandler(catalog.NewStore(cache, 0))
+	bodies := map[string]string{}
+	for _, route := range []string{"/api/v1/position", "/api/v1/report"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest("GET", route+"?norad_id=25544&time=2500-01-01T00:00:00Z", nil))
+		if recorder.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400; body = %s", route, recorder.Code, recorder.Body.String())
+		}
+		if !strings.Contains(recorder.Body.String(), "five years") {
+			t.Errorf("%s: body = %s, want the epoch-range rejection", route, recorder.Body.String())
+		}
+		bodies[route] = recorder.Body.String()
+	}
+	if bodies["/api/v1/position"] != bodies["/api/v1/report"] {
+		t.Errorf("position and report reject differently:\nposition: %s\nreport: %s", bodies["/api/v1/position"], bodies["/api/v1/report"])
+	}
+}
+
 func TestLocationResponsePreservesJSONShapeAndCoreUnits(t *testing.T) {
 	const line1 = "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927"
 	const line2 = "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537"

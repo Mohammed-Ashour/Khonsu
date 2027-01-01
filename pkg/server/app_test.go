@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/Mohammed-Ashour/khonsu/internal/sources/gibs"
 	"github.com/Mohammed-Ashour/khonsu/internal/sources/goes"
@@ -253,19 +254,86 @@ func TestServerRejectsOtherMethodsAndCrossSiteCalls(t *testing.T) {
 	}
 }
 
-func TestLoopbackHostsOnlyBlocksRebinding(t *testing.T) {
-	handler := loopbackHostsOnly(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+type stubListener struct{ addr net.Addr }
+
+func (l stubListener) Addr() net.Addr            { return l.addr }
+func (l stubListener) Accept() (net.Conn, error) { return nil, errors.New("stub listener") }
+func (l stubListener) Close() error              { return nil }
+
+// hostGuard wraps handler with the Host allowlist of a listener bound to bindIP.
+func hostGuard(handler http.Handler, bindIP string, extra ...string) http.Handler {
+	return guardHosts(stubListener{&net.TCPAddr{IP: net.ParseIP(bindIP), Port: 8080}}, handler, extra)
+}
+
+func hostStatus(handler http.Handler, host string) int {
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Host = host
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder.Code
+}
+
+func TestHostAllowlistBlocksRebindingOnWildcardListener(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	// A wildcard bind has no address of its own, so only localhost names and
+	// loopback IP literals pass; an attacker-controlled Host is rejected.
+	handler := hostGuard(ok, "0.0.0.0")
 	for host, want := range map[string]int{
-		"127.0.0.1:8080": http.StatusOK, "localhost:8080": http.StatusOK, "LOCALHOST": http.StatusOK, "[::1]:8080": http.StatusOK,
-		"evil.example": http.StatusForbidden, "evil.example:8080": http.StatusForbidden, "192.168.1.5:8080": http.StatusForbidden,
+		"127.0.0.1:8080":    http.StatusOK,
+		"localhost:8080":    http.StatusOK,
+		"LOCALHOST":         http.StatusOK,
+		"[::1]:8080":        http.StatusOK,
+		"evil.example":      http.StatusForbidden,
+		"evil.example:8080": http.StatusForbidden,
+		"192.168.1.5:8080":  http.StatusForbidden,
 	} {
-		request := httptest.NewRequest(http.MethodGet, "/", nil)
-		request.Host = host
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		if recorder.Code != want {
-			t.Errorf("Host %q: status %d, want %d", host, recorder.Code, want)
+		if got := hostStatus(handler, host); got != want {
+			t.Errorf("Host %q: status %d, want %d", host, got, want)
 		}
+	}
+}
+
+func TestHostAllowlistIncludesBindIPsAndOptInHosts(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	// Bound to a Tailscale IP: direct IP access passes, the proxy hostname does not.
+	handler := hostGuard(ok, "100.64.0.1")
+	for host, want := range map[string]int{
+		"100.64.0.1:8080":      http.StatusOK,
+		"127.0.0.1:8080":       http.StatusOK,
+		"mo.tail7d8dbe.ts.net": http.StatusForbidden,
+		"evil.example":         http.StatusForbidden,
+	} {
+		if got := hostStatus(handler, host); got != want {
+			t.Errorf("Host %q: status %d, want %d", host, got, want)
+		}
+	}
+	// The reverse-proxy hostname is allowed explicitly, by option or by env.
+	if got := hostStatus(hostGuard(ok, "100.64.0.1", "mo.tail7d8dbe.ts.net"), "mo.tail7d8dbe.ts.net"); got != http.StatusOK {
+		t.Errorf("opt-in host: status %d, want %d", got, http.StatusOK)
+	}
+	t.Setenv(allowedHostsEnv, "mo.tail7d8dbe.ts.net, proxy.internal:8443")
+	withEnv := hostGuard(ok, "100.64.0.1")
+	for _, host := range []string{"mo.tail7d8dbe.ts.net", "proxy.internal:8443"} {
+		if got := hostStatus(withEnv, host); got != http.StatusOK {
+			t.Errorf("env host %q: status %d, want %d", host, got, http.StatusOK)
+		}
+	}
+	if got := hostStatus(withEnv, "evil.example"); got != http.StatusForbidden {
+		t.Errorf("env must not allow other hosts: status %d", got)
+	}
+}
+
+func TestRetryableRejectionCarriesRetryAfter(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writeFailure(recorder, retryLater{requestError: requestError{http.StatusTooManyRequests, errors.New("too many element loads are already pending")}, retryAfter: 30})
+	if recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") != "30" {
+		t.Fatalf("status = %d, headers = %v", recorder.Code, recorder.Header())
+	}
+	// A plain requestError keeps its status and gains no Retry-After.
+	recorder = httptest.NewRecorder()
+	writeFailure(recorder, requestError{http.StatusBadGateway, errors.New("provider down")})
+	if recorder.Code != http.StatusBadGateway || recorder.Header().Get("Retry-After") != "" {
+		t.Fatalf("status = %d, headers = %v", recorder.Code, recorder.Header())
 	}
 }
 
