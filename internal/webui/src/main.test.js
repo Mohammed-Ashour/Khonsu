@@ -496,6 +496,47 @@ test('a superseded home-plan refresh stops instead of installing old-observer pl
   assert.equal(app.plans.size, 0, 'the superseded refresh installed nothing into the cleared map');
 });
 
+test('overlapping refreshes for the same observer never strand a plan in loading', async () => {
+  const first = deferred();
+  let calls = 0;
+  const state = { observer: { lat: 1, lon: 2, alt: 0 }, tracked: new Map([['25544', { id: '25544', track: {} }]]) };
+  const app = actualFunctions(['refreshHomePlans'], {
+    state,
+    api: { nextVisible: () => { calls += 1; return first.promise; } },
+    isAbort: () => false, providerMessage: (message) => message, renderTracked() {},
+  }, [
+    source.match(/^const PASS_REFRESH_MS = .*$/m)[0],
+    source.match(/^const PLAN_HOURS = .*$/m)[0],
+    'const homePlans = new Map();',
+    'let homePlansGeneration = 0;',
+    'globalThis.plans = homePlans;',
+  ].join('\n'));
+  const runA = app.refreshHomePlans(); // sets the plan loading and awaits the fetch
+  const runB = app.refreshHomePlans(); // same observer: skips the loading plan without aborting run A
+  first.resolve({ data: { passes: [], dark_start: null, dark_end: null } });
+  await Promise.all([runA, runB]);
+  assert.equal(calls, 1, 'the overlapping refresh did not duplicate the request');
+  assert.equal(app.plans.get('25544').loading, false, 'the in-flight plan clears loading instead of stranding it');
+});
+
+test('a transient failure after a deterministic one still schedules the retry', async () => {
+  const entry = { id: '25544', track: null, error: null, loading: false, permanent: true };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+  const timers = [];
+  const app = actualFunctions(['loadTrack'], {
+    state, trackProblem,
+    api: { track: async () => { throw new Error('network down'); } },
+    globe: { setTrack() {}, select() {}, home() {} },
+    clearTimeout, setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isAbort: () => false, providerMessage: (message) => message,
+    noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+    renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+  }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+  await app.loadTrack(entry);
+  assert.equal(entry.error, 'network down');
+  assert.equal(timers.length, 1, 'the per-attempt flag resets, so a later transient failure retries');
+});
+
 // Drives the real frame() by hand, with its module-level timers and a readable frameFailed.
 function frameFixture({ state, globe, needsNewWindow = () => false, setWindowAround = () => {} }) {
   const scheduled = [];

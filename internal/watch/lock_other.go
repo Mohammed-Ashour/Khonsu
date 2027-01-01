@@ -3,6 +3,7 @@
 package watch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,18 +11,21 @@ import (
 
 // stateLock is an exclusively created sidecar file, for platforms with
 // neither flock nor LockFileEx. It does not wait: a second watcher exits with
-// a clear message instead. A watcher that crashes while holding the lock
-// leaves the file behind, and the error says to remove it once no watcher is
-// running.
+// a clear message instead, so there is no wait here that cancellation could
+// interrupt. A watcher that crashes while holding the lock leaves the file
+// behind, and the error says to remove it once no watcher is running.
 type stateLock struct {
 	f    *os.File
 	path string
 }
 
-func lockFile(path string) (*stateLock, error) {
+func lockFile(ctx context.Context, path string) (*stateLock, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, os.ErrExist) {
-		return nil, fmt.Errorf("another watcher holds %s; if none is running, remove it", path)
+		return nil, fmt.Errorf("another watcher holds %s; this platform cannot wait for the lock or cancel a wait, so if none is running, remove it", path)
 	}
 	if err != nil {
 		return nil, err

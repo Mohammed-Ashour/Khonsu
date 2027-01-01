@@ -89,17 +89,35 @@ func served(meta catalog.FetchMeta) catalog.FetchMeta {
 	return meta
 }
 
+// refreshStatus says what became of the refresh considered when a stale
+// entry was served.
+type refreshStatus int
+
+const (
+	// refreshFailed means no refresh is running because the latest one
+	// failed recently, and the provider is being spared another attempt.
+	refreshFailed refreshStatus = iota
+	// refreshQueued means a refresh is running in the background.
+	refreshQueued
+	// refreshSkipped means no refresh was attempted at all, because the
+	// load queue is full.
+	refreshSkipped
+)
+
 // expired marks a saved result, saying why newer data is not shown. A warning from
 // the store already explains that a refresh failed, so it is kept.
-func expired(meta catalog.FetchMeta, loading bool) catalog.FetchMeta {
+func expired(meta catalog.FetchMeta, refresh refreshStatus) catalog.FetchMeta {
 	meta = served(meta)
 	meta.Stale = true
 	if meta.Warning != "" {
 		return meta
 	}
-	if loading {
+	switch refresh {
+	case refreshQueued:
 		meta.Warning = fmt.Sprintf("Showing elements saved %s ago while newer ones load.", formatAge(meta.Age))
-	} else {
+	case refreshSkipped:
+		meta.Warning = fmt.Sprintf("Showing elements saved %s ago; a refresh could not be started right now.", formatAge(meta.Age))
+	default:
 		meta.Warning = fmt.Sprintf("Showing elements saved %s ago because the latest refresh failed.", formatAge(meta.Age))
 	}
 	return meta
@@ -229,17 +247,20 @@ func (m *memoSource) recordFailure(key string, err error) {
 	m.lastErrors[key] = err
 }
 
-// refreshInBackground reports whether newer data is on its way.
-func (m *memoSource) refreshInBackground(key string, fetch func(context.Context) loadOutcome) bool {
+// refreshInBackground reports what became of the refresh: whether newer data
+// is on its way, or why no refresh is running.
+func (m *memoSource) refreshInBackground(key string, fetch func(context.Context) loadOutcome) refreshStatus {
 	m.mu.Lock()
 	failed, hasFailed := m.lastFailed[key]
 	m.mu.Unlock()
 	if hasFailed && time.Since(failed) < refreshRetryAfter {
-		return false
+		return refreshFailed
 	}
 	// A full queue skips the refresh; the saved entry is still served.
-	_, err := m.load(key, fetch)
-	return err == nil
+	if _, err := m.load(key, fetch); err != nil {
+		return refreshSkipped
+	}
+	return refreshQueued
 }
 
 func (m *memoSource) lastError(key string) error {
@@ -321,8 +342,8 @@ func (m *memoSource) FetchElementByNorad(ctx context.Context, id string) (elemen
 		if m.isFresh(entry.meta) {
 			return entry.value, served(entry.meta), nil
 		}
-		loading := m.refreshInBackground(loadKey, fetch)
-		return entry.value, expired(entry.meta, loading), nil
+		refresh := m.refreshInBackground(loadKey, fetch)
+		return entry.value, expired(entry.meta, refresh), nil
 	}
 	if err := m.recentFailure(loadKey); err != nil {
 		return elements.Record{}, catalog.FetchMeta{}, err
@@ -390,8 +411,8 @@ func (m *memoSource) FetchGroupElements(ctx context.Context, name string) ([]ele
 		if m.isFresh(entry.meta) {
 			return entry.value, served(entry.meta), nil
 		}
-		loading := m.refreshInBackground(loadKey, fetch)
-		return entry.value, expired(entry.meta, loading), nil
+		refresh := m.refreshInBackground(loadKey, fetch)
+		return entry.value, expired(entry.meta, refresh), nil
 	}
 	if err := m.recentFailure(loadKey); err != nil {
 		return nil, catalog.FetchMeta{}, err

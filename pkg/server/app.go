@@ -726,14 +726,16 @@ func hostAllowlist(allowed map[string]bool, next http.Handler) http.Handler {
 	})
 }
 
-// normalizeHost strips surrounding space, the port and brackets, and lowercases
-// a Host header.
+// normalizeHost strips surrounding space, the port, brackets and one trailing
+// dot, and lowercases a Host header. The trailing dot is the DNS root, so
+// "localhost." names the same host as "localhost".
 func normalizeHost(host string) string {
 	host = strings.TrimSpace(host)
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		host = name
 	}
-	return strings.ToLower(strings.Trim(host, "[]"))
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	return strings.TrimSuffix(host, ".")
 }
 
 // appURL gives an address a browser can open. A wildcard bind has no address of

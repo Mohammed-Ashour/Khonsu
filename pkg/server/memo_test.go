@@ -485,3 +485,25 @@ func TestMemoSearchMatchesNamesAndCatalogIDsCaseInsensitively(t *testing.T) {
 		t.Errorf("query other: result = %+v, err = %v", result, err)
 	}
 }
+
+func TestExpiredSavedElementWhenNoRefreshCouldStart(t *testing.T) {
+	// A full load queue skips the refresh entirely: the saved entry is
+	// still served, but the warning must not blame a refresh that never ran.
+	saved := elements.Record{CatalogID: "25544", Name: "saved"}
+	live := &fakeLive{savedElement: &saved, savedAge: 24 * time.Hour}
+	memo := newMemoSource(context.Background(), live, time.Hour)
+	memo.pendingLimit = 0
+	record, meta, err := memo.FetchElementByNorad(context.Background(), "25544")
+	if err != nil || record.Name != "saved" {
+		t.Fatalf("record=%+v err=%v", record, err)
+	}
+	if !meta.Stale || meta.Warning == "" {
+		t.Fatalf("meta = %+v", meta)
+	}
+	if strings.Contains(meta.Warning, "refresh failed") {
+		t.Fatalf("warning blames a refresh that never ran: %q", meta.Warning)
+	}
+	if _, calls := live.counts(); calls != 0 {
+		t.Fatalf("provider calls = %d, want 0", calls)
+	}
+}

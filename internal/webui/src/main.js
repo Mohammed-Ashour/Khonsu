@@ -153,6 +153,7 @@ function dayAndClock(time) {
 
 async function loadTrack(entry) {
   entry.error = null;
+  entry.permanent = false; // each attempt decides fresh whether its failure is deterministic
   entry.loading = true;
   clearTimeout(entry.retryTimer);
   entry.request = (entry.request ?? 0) + 1;
@@ -1294,21 +1295,23 @@ function announce(message) {
 // Your satellites' next viewing windows, for the home list. The selected satellite's full
 // plan has its own request; these ask only for the viewing windows, and only this server.
 const homePlans = new Map();
-// Bumped whenever the plans map is cleared or a refresh starts, so a superseded refresh
-// (for example one still running for a previous observer) stops instead of installing
-// stale plans into the cleared map.
+// Bumped only when the plans map is invalidated (a new or cleared observer), so a refresh
+// still running for a previous observer stops instead of installing stale plans into the
+// cleared map. Ordinary overlapping refreshes never bump it, so they cannot abort each
+// other mid-plan and strand a plan in loading.
 let homePlansGeneration = 0;
 
 async function refreshHomePlans(force = false) {
   if (!state.observer) {
     homePlans.clear();
+    homePlansGeneration += 1;
     return;
   }
-  const generation = ++homePlansGeneration;
+  const generation = homePlansGeneration;
   const observer = state.observer;
   for (const id of homePlans.keys()) if (!state.tracked.has(id)) homePlans.delete(id);
   for (const entry of [...state.tracked.values()]) {
-    if (generation !== homePlansGeneration) return;
+    if (generation !== homePlansGeneration) return; // the observer changed mid-refresh
     if (!entry.track) continue;
     const key = `${entry.id}|${observer.lat}|${observer.lon}|${observer.alt}`;
     const held = homePlans.get(entry.id);
@@ -1332,8 +1335,8 @@ async function refreshHomePlans(force = false) {
       if (isAbort(error)) continue;
       plan.error = providerMessage(error.message);
     }
-    if (generation !== homePlansGeneration) return; // a newer refresh owns the map now
     plan.loading = false;
+    if (generation !== homePlansGeneration) return; // the observer changed; the map was cleared
     if (homePlans.get(entry.id) === plan) renderTracked();
   }
 }

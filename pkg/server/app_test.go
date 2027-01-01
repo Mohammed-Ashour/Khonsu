@@ -554,3 +554,34 @@ func TestImageryBoxIsForStoryLayersOnly(t *testing.T) {
 		t.Error("a panel layer accepted an area")
 	}
 }
+
+func TestNormalizeHostStripsTrailingDot(t *testing.T) {
+	// A fully qualified name ends in the DNS root dot and names the same
+	// host as its canonical form, so the allowlist must treat them alike.
+	for in, want := range map[string]string{
+		"localhost.":      "localhost",
+		"localhost.:8080": "localhost",
+		"EXAMPLE.com.":    "example.com",
+		"localhost":       "localhost",
+		"127.0.0.1":       "127.0.0.1",
+		"[::1]:8080":      "::1",
+	} {
+		if got := normalizeHost(in); got != want {
+			t.Errorf("normalizeHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	handler := hostGuard(ok, "0.0.0.0")
+	for _, host := range []string{"localhost.", "localhost.:8080"} {
+		if got := hostStatus(handler, host); got != http.StatusOK {
+			t.Errorf("Host %q: status %d, want %d", host, got, http.StatusOK)
+		}
+	}
+	// An opt-in hostname matches with or without its trailing dot.
+	if got := hostStatus(hostGuard(ok, "0.0.0.0", "proxy.internal."), "proxy.internal"); got != http.StatusOK {
+		t.Errorf("opt-in host written with a trailing dot: status %d, want %d", got, http.StatusOK)
+	}
+	if got := hostStatus(hostGuard(ok, "0.0.0.0", "proxy.internal"), "proxy.internal."); got != http.StatusOK {
+		t.Errorf("Host with a trailing dot against a plain opt-in: status %d, want %d", got, http.StatusOK)
+	}
+}

@@ -19,7 +19,7 @@ import (
 func TestStateLockRoundTrip(t *testing.T) {
 	// The parent directory does not exist yet; locking creates it.
 	path := filepath.Join(t.TempDir(), "watch", "alerts.json")
-	l, err := lockState(path)
+	l, err := lockState(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestStateLockRoundTrip(t *testing.T) {
 	if _, err := os.Stat(path + ".lock"); err != nil {
 		t.Fatalf("sidecar lock file not kept after unlock: %v", err)
 	}
-	l2, err := lockState(path)
+	l2, err := lockState(context.Background(), path)
 	if err != nil {
 		t.Fatalf("re-lock after unlock: %v", err)
 	}

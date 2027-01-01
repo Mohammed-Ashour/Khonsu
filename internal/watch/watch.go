@@ -139,24 +139,24 @@ type Result struct {
 // sink. Element and sink failures are joined in the error after every
 // satellite and sink has been tried. The state file's interprocess lock is
 // held across the whole check, so overlapping watchers that share the file
-// cannot deliver the same alert or lose each other's entries.
+// cannot deliver the same alert or lose each other's entries; waiting for the
+// lock stops with ctx's error when ctx ends.
 func (w *Watcher) Check(ctx context.Context) (Result, error) {
-	now := w.Clock.Now().UTC()
 	recheck := w.Recheck
 	if recheck <= 0 {
 		recheck = DefaultRecheck
 	}
-	result := Result{Next: now.Add(recheck)}
 	observer := ObserverKey(w.Observer.Lat, w.Observer.Lon)
 	var failures []error
 	if w.State.path != "" {
 		// Serialise check-deliver-save across processes: a second watcher
 		// waits here until the first finishes, then reloads below and sees
 		// what the first saved. The kernel releases the lock if the holder
-		// exits, so a crashed watcher never blocks the next one.
-		lock, err := lockState(w.State.path)
+		// exits, so a crashed watcher never blocks the next one, and the
+		// wait stops when ctx ends, so shutdown is not stuck behind it.
+		lock, err := lockState(ctx, w.State.path)
 		if err != nil {
-			return result, err
+			return Result{}, err
 		}
 		defer func() { _ = lock.Unlock() }()
 		// Reload under the lock: another watcher may have saved entries
@@ -168,6 +168,11 @@ func (w *Watcher) Check(ctx context.Context) (Result, error) {
 		}
 		w.State.absorb(loaded.Entries)
 	}
+	// Read the clock only after any wait for the lock and the state reload: a
+	// watcher that queued behind another check must judge the windows against
+	// the time it actually runs, not the stale moment it started waiting.
+	now := w.Clock.Now().UTC()
+	result := Result{Next: now.Add(recheck)}
 	for _, id := range w.IDs {
 		target, err := w.Load(ctx, id)
 		if err != nil {
