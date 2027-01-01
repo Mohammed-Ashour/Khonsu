@@ -386,6 +386,9 @@ export function createGlobe(container, { onPick, onSelect }) {
   }
 
   function setTrack(id, track, color) {
+    // No samples means nothing to draw (decayed satellite, stale elements). Keep any previous
+    // body rather than install one whose empty samples would throw in update() every frame.
+    if (!Array.isArray(track?.samples) || track.samples.length === 0) return;
     removeTrack(id);
     const positions = new Float32Array(track.samples.length * 3);
     track.samples.forEach((sample, index) => {

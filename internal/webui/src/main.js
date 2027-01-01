@@ -26,6 +26,8 @@ const PASS_REFRESH_MS = 10 * 60000;
 const DEFAULT_ID = '25544';
 const TRACK_RETRY_MS = 60000;
 const COUNTDOWN_REFRESH_MS = 15000;
+// Width of the band around the scene midpoint inside which the satellite label keeps its side.
+const LABEL_SIDE_BAND_PX = 24;
 const PLAN_HOURS = 48;
 const GROUP_HEAD_START_MS = 1500;
 const byId = (id) => document.getElementById(id);
@@ -158,6 +160,11 @@ async function loadTrack(entry) {
   try {
     const result = await api.track(entry.id, state.window.start, state.observer);
     if (state.tracked.get(entry.id) !== entry) return;
+    // A decayed satellite or stale elements can come back with no samples; installing that
+    // would throw in the globe on every frame, so fail the load and keep the previous track.
+    if (!Array.isArray(result.data?.samples) || result.data.samples.length === 0) {
+      throw new Error('The server returned no track samples for this time window.');
+    }
     entry.track = result.data;
     entry.name = result.data.name || entry.name;
     entry.provenance = result.provenance;
@@ -1457,7 +1464,13 @@ function renderLabel() {
   }
   label.hidden = false;
   label.textContent = entry.name;
-  label.classList.toggle('is-left', position.x > byId('scene').clientWidth / 2);
+  // Follow mode pins the marker to the exact horizontal midpoint, where floating-point noise
+  // would flip the side every frame. Inside the band the label keeps its current side;
+  // outside it the plain midpoint rule applies, as before.
+  const offset = position.x - byId('scene').clientWidth / 2;
+  const wasLeft = label.classList.contains('is-left');
+  const isLeft = Math.abs(offset) <= LABEL_SIDE_BAND_PX / 2 ? wasLeft : offset > 0;
+  if (isLeft !== wasLeft) label.classList.toggle('is-left', isLeft);
   label.style.left = `${position.x}px`;
   label.style.top = `${position.y}px`;
 }
@@ -1473,19 +1486,20 @@ function renderCountdowns() {
 }
 
 function frame(timestamp, previous) {
-  const delta = previous ? Math.min(timestamp - previous, 1000) : 0;
-  if (state.live) {
-    state.time = Date.now();
-    if (needsNewWindow(state.window, state.time)) setWindowAround(state.time);
-  } else if (state.playing) {
-    state.time += delta * Number(byId('speed-select').value);
-    if (state.time >= state.window.end) {
-      state.time = state.window.end;
-      setPlaying(false);
-    }
-  }
-  // One bad update must not stop the clock and globe for good.
+  // One bad update must not stop the clock and globe for good: the whole body is guarded and
+  // the next frame is always scheduled, so even a throwing time update cannot kill the loop.
   try {
+    const delta = previous ? Math.min(timestamp - previous, 1000) : 0;
+    if (state.live) {
+      state.time = Date.now();
+      if (needsNewWindow(state.window, state.time)) setWindowAround(state.time);
+    } else if (state.playing) {
+      state.time += delta * Number(byId('speed-select').value);
+      if (state.time >= state.window.end) {
+        state.time = state.window.end;
+        setPlaying(false);
+      }
+    }
     if (globe) {
       globe.update(state.time);
       updateSightLine();
@@ -1502,11 +1516,14 @@ function frame(timestamp, previous) {
       lastCountdown = timestamp;
       renderCountdowns();
     }
+    // A clean frame rearms logging, so a recurring fault is reported again.
+    frameFailed = false;
   } catch (error) {
     if (!frameFailed) console.error(error);
     frameFailed = true;
+  } finally {
+    requestAnimationFrame((next) => frame(next, timestamp));
   }
-  requestAnimationFrame((next) => frame(next, timestamp));
 }
 
 // Observer

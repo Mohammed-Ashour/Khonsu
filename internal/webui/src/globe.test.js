@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { BufferGeometry, Float32BufferAttribute, LessEqualDepth, MeshBasicMaterial, PerspectiveCamera, Texture, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Float32BufferAttribute, LessEqualDepth, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, PerspectiveCamera, SphereGeometry, Texture, Vector3 } from 'three';
 
 test('surface-point framing keeps its existing zoom on narrow screens', () => {
   const source = readFileSync(new URL('./globe.js', import.meta.url), 'utf8');
@@ -103,4 +103,44 @@ test('actual imagery construction uses unlit, untone-mapped provider colours and
   assert.equal(meshes[0].radius, 1.001);
   material.dispose();
   texture.dispose();
+});
+
+test('setTrack installs no body for a track without samples', () => {
+  const source = readFileSync(new URL('./globe.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function setTrack(');
+  const end = source.indexOf('\n  function removeTrack(', start);
+  const existing = { line: {}, marker: {} };
+  const bodies = new Map([['25544', existing]]);
+  let removed = 0;
+  const context = vm.createContext({ bodies, removeTrack: () => { removed += 1; } });
+  vm.runInContext(source.slice(start, end) + `
+    setTrack('25544', { samples: [] }, 'red');
+    setTrack('25544', {}, 'red');
+    setTrack('25544', null, 'red');
+    setTrack('60133', { samples: [] }, 'red');`, context);
+  assert.equal(removed, 0, 'even the previous body is left alone');
+  assert.equal(bodies.size, 1);
+  assert.equal(bodies.get('25544'), existing);
+  assert.equal(bodies.has('60133'), false, 'no body is installed for the empty track');
+});
+
+test('setTrack still installs the line and marker for a track with samples', () => {
+  const source = readFileSync(new URL('./globe.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  function setTrack(');
+  const end = source.indexOf('\n  function removeTrack(', start);
+  const added = [];
+  const bodies = new Map();
+  const context = vm.createContext({
+    bodies, lastTime: 0, removeTrack() {},
+    scenePosition: (p) => new Vector3(p.x, p.y, p.z),
+    BufferGeometry, BufferAttribute, Line, LineBasicMaterial, Mesh, SphereGeometry, MeshBasicMaterial,
+    scene: { add: (...nodes) => added.push(...nodes) },
+    sunlight: { position: new Vector3() },
+    update() {},
+  });
+  vm.runInContext(source.slice(start, end) + `
+    setTrack('25544', { samples: [{ x: 7000, y: 0, z: 0 }, { x: 0, y: 7000, z: 0 }], sun_km: { x: 1, y: 0, z: 0 } }, 0xff0000);`, context);
+  assert.equal(bodies.has('25544'), true);
+  assert.equal(added.length, 2, 'the line and the marker join the scene');
+  assert.equal(added[0].geometry.getAttribute('position').count, 2, 'one vertex per sample');
 });
