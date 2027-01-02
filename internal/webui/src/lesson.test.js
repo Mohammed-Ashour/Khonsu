@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createLessonPlayer, lessonFromUrl, lessonsForOrbit, withLesson } from './lesson.js';
+import { createLessonPlayer, lessonFromUrl, lessonsForOrbit, presentStepDelta, withLesson } from './lesson.js';
 
 class FakeNode {
   constructor(tag) {
@@ -121,7 +121,7 @@ test('the dock keeps Close at the top, pins Back and Next at the bottom and focu
   assert.equal(card.children[0].className, 'lesson-header');
   assert.equal(card.children[1].className, 'lesson-body');
   assert.equal(card.children[2].className, 'lesson-actions');
-  assert.deepEqual(findAll(card.children[0], (node) => node.tagName === 'button').map((node) => node.textContent), ['Close']);
+  assert.deepEqual(findAll(card.children[0], (node) => node.tagName === 'button').map((node) => node.textContent), ['Present', 'Close']);
   assert.deepEqual(findAll(card.children[2], (node) => node.tagName === 'button').map((node) => node.textContent), ['Back', 'Next']);
 });
 
@@ -191,14 +191,74 @@ test('the satellite browser action leaves the player state intact', async () => 
   assert.match(textOf(card), /Yes\./);
 });
 
-test('lessonFromUrl and withLesson round-trip the lesson and step', () => {
-  assert.deepEqual(lessonFromUrl('?sats=1&lesson=light-and-heat&step=3'), { id: 'light-and-heat', step: 2 });
-  assert.deepEqual(lessonFromUrl('?lesson=light-and-heat&step=zero'), { id: 'light-and-heat', step: 0 });
+test('lessonFromUrl and withLesson round-trip the lesson, step and presenter flag', () => {
+  assert.deepEqual(lessonFromUrl('?sats=1&lesson=light-and-heat&step=3'), { id: 'light-and-heat', step: 2, present: false });
+  assert.deepEqual(lessonFromUrl('?lesson=light-and-heat&step=zero'), { id: 'light-and-heat', step: 0, present: false });
+  assert.deepEqual(lessonFromUrl('?lesson=light-and-heat&step=2&present=1'), { id: 'light-and-heat', step: 1, present: true });
+  assert.deepEqual(lessonFromUrl('?lesson=light-and-heat&present=1'), { id: 'light-and-heat', step: 0, present: true });
   assert.equal(lessonFromUrl('?lesson=<script>'), null);
   assert.equal(lessonFromUrl('?sats=1'), null);
   assert.equal(withLesson('?sats=1', { id: 'a', step: 1 }), '?sats=1&lesson=a&step=2');
+  assert.equal(withLesson('?sats=1', { id: 'a', step: 1 }, true), '?sats=1&lesson=a&step=2&present=1');
   assert.equal(withLesson('/', { id: 'a', step: 0 }), '/?lesson=a&step=1');
   assert.equal(withLesson('?sats=1', null), '?sats=1');
+});
+
+test('presentStepDelta maps the presenter clicker keys to forward and back', () => {
+  assert.equal(presentStepDelta('ArrowRight'), 1);
+  assert.equal(presentStepDelta('PageDown'), 1);
+  assert.equal(presentStepDelta(' '), 1);
+  assert.equal(presentStepDelta('ArrowLeft'), -1);
+  assert.equal(presentStepDelta('PageUp'), -1);
+  assert.equal(presentStepDelta('Escape'), 0);
+  assert.equal(presentStepDelta('l'), 0);
+});
+
+test('the presenter toggle is keyboard reachable, pressed on, and steps by delta', async () => {
+  const { player, card } = setup();
+  await player.start('light-and-heat');
+  assert.equal(player.presenting(), false);
+  const toggle = buttonNamed(card, 'Present');
+  assert.equal(toggle.attributes['aria-pressed'], 'false');
+  assert.equal(toggle.tagName, 'button', 'the toggle is a real, keyboard reachable button');
+
+  toggle.click();
+  assert.equal(player.presenting(), true);
+  assert.equal(buttonNamed(card, 'Exit presentation').attributes['aria-pressed'], 'true');
+  assert.match(textOf(card), /Presenting/);
+  assert.equal(document.activeElement.textContent, 'Exit presentation', 'focus stays on the toggle after the chrome change');
+
+  assert.equal(player.step(1), true);
+  assert.equal(player.current().step, 1);
+  assert.equal(player.step(1), true);
+  assert.equal(player.current().step, 2);
+  assert.equal(player.step(1), true, 'stepping past the last step clamps, not errors');
+  assert.equal(player.current().step, 2);
+  assert.equal(player.step(-3), true);
+  assert.equal(player.current().step, 0);
+
+  player.stop();
+  assert.equal(player.presenting(), false, 'closing the lesson leaves presenter mode');
+});
+
+test('the presenter toggle hides browsing away and step does nothing without an applied lesson', async () => {
+  let browsed = 0;
+  const { player, card } = setup({ browseSatellites: () => { browsed += 1; } });
+  assert.equal(player.step(1), false);
+  await player.start('light-and-heat');
+  assert.ok(buttonNamed(card, 'Back to satellites'));
+  buttonNamed(card, 'Present').click();
+  assert.equal(buttonNamed(card, 'Back to satellites'), undefined, 'presenter mode drops the escape hatch into the catalog');
+  assert.equal(browsed, 0);
+});
+
+test('a deep link opens directly into presenter mode at the requested step', async () => {
+  const announcements = [];
+  const { player, card } = setup();
+  assert.equal(await player.start('light-and-heat', 1, true), true);
+  assert.equal(player.presenting(), true);
+  assert.equal(player.current().step, 1);
+  assert.ok(buttonNamed(card, 'Exit presentation'));
 });
 
 test('a lesson sets up each step, asks before answering and steps through', async () => {

@@ -5,20 +5,30 @@ import { annualSeries, barChart, lineChart } from './charts.js';
 // then explain what is on screen with a source for every sentence. A question asks for a
 // prediction before the answer is shown. The lessons come from this Khonsu server.
 
-// Reads ?lesson=id&step=n. Steps in the URL count from 1; the player counts from 0.
+// Reads ?lesson=id&step=n&present=1. Steps in the URL count from 1; the player counts from 0.
+// `present` opens the lesson directly in presenter mode, so a shared link can land in the classroom view.
 export function lessonFromUrl(search) {
   const params = new URLSearchParams(search);
   const id = params.get('lesson');
   if (!id || !/^[a-z0-9-]{1,64}$/.test(id)) return null;
   const step = Number.parseInt(params.get('step') ?? '1', 10);
-  return { id, step: Number.isFinite(step) && step >= 1 ? step - 1 : 0 };
+  return { id, step: Number.isFinite(step) && step >= 1 ? step - 1 : 0, present: params.get('present') === '1' };
 }
 
-// Adds the lesson to a URL made by buildUrlState, or to the bare path.
-export function withLesson(url, lesson) {
+// Adds the lesson to a URL made by buildUrlState, or to the bare path. `present` carries the
+// presenter-mode flag so the address round-trips a classroom presentation too.
+export function withLesson(url, lesson, present = false) {
   if (!lesson) return url;
   const join = url.includes('?') ? '&' : '?';
-  return `${url}${join}lesson=${encodeURIComponent(lesson.id)}&step=${lesson.step + 1}`;
+  const base = `${url}${join}lesson=${encodeURIComponent(lesson.id)}&step=${lesson.step + 1}`;
+  return present ? `${base}&present=1` : base;
+}
+
+// Maps the presenter clicker keys to a step delta; 0 means the key does not step.
+export function presentStepDelta(key) {
+  if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') return 1;
+  if (key === 'ArrowLeft' || key === 'PageUp') return -1;
+  return 0;
 }
 
 // Only https links are shown, so a bad server value can't become a script URL.
@@ -38,13 +48,15 @@ export function lessonsForOrbit(lessons, explanation) {
   return (lessons ?? []).filter((lesson) => (lesson.orbits ?? []).some((topic) => topics.has(topic)));
 }
 
-export function createLessonPlayer({ api, element, card, list, layers, showSatellite, face, openTab = () => {}, play = () => {}, status, fallbackFocus = () => null, browseSatellites, onChange }) {
+export function createLessonPlayer({ api, element, card, list, layers, showSatellite, face, openTab = () => {}, play = () => {}, status, fallbackFocus = () => null, browseSatellites, onChange, onPresentChange = () => {} }) {
   let lessons = null;
   let request = null;
   // The lesson on screen: { lesson, step, answer, compareOn }.
   let current = null;
   let returnTrigger = null;
   let heading = null;
+  // Presenter mode: larger type, reduced chrome, clicker-key stepping.
+  let presenting = false;
 
   function load() {
     request ??= api.lessons().then((body) => {
@@ -174,6 +186,32 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
     return node;
   }
 
+  // The presenter toggle doubles as the exit control, so its focus key stays 'present'
+  // even as its label changes between Present and Exit presentation.
+  function presentButton() {
+    const node = button(presenting ? 'Exit presentation' : 'Present', 'btn btn-ghost btn-sm lesson-present', () => setPresenting(!presenting));
+    node.setAttribute('aria-pressed', String(presenting));
+    node.dataset.lessonFocus = 'present';
+    return node;
+  }
+
+  function setPresenting(on) {
+    if (on === presenting) return;
+    presenting = on;
+    onPresentChange?.(presenting);
+    render();
+    // Rendering replaced the focused node; keep focus in the card, on the present toggle
+    // when it was clicked, otherwise on the step heading.
+    const focused = card.ownerDocument?.activeElement;
+    if (!card.contains?.(focused)) heading?.focus?.({ preventScroll: true });
+  }
+
+  // Steps by a clicker or keyboard delta while presenting. No-op outside an applied lesson.
+  function step(delta) {
+    if (!current?.applied || !delta) return false;
+    return go(current.step + delta);
+  }
+
   function pictureRow(step) {
     const row = element('div', 'lesson-compare');
     row.setAttribute('role', 'group');
@@ -283,12 +321,16 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
     const header = element('header', 'lesson-header');
     const progress = element('div', 'lesson-progress');
     progress.append(element('p', 'lesson-step', current.applied ? `Step ${current.step + 1} of ${total}` : 'Scene not applied'));
-    if (browseSatellites) progress.append(button('Back to satellites', 'btn btn-ghost btn-sm', browseSatellites));
+    // Presenter mode holds the stage, so the presenter cannot wander off to the catalog.
+    if (browseSatellites && !presenting) progress.append(button('Back to satellites', 'btn btn-ghost btn-sm', browseSatellites));
+    progress.append(presentButton());
     progress.append(button('Close', 'btn btn-ghost btn-sm lesson-close', stop));
     const bar = element('div', 'lesson-bar');
     bar.setAttribute('aria-hidden', 'true');
     bar.style?.setProperty?.('--progress', `${((current.step + 1) / total) * 100}%`);
-    header.append(progress, bar, heading);
+    header.append(progress, bar);
+    if (presenting) header.append(element('p', 'presenting-banner', 'Presenting'));
+    header.append(heading);
     const body = element('div', 'lesson-body');
     body.append(...nodes);
     card.replaceChildren(header, body, actions);
@@ -330,17 +372,22 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
   }
 
   // Shared links apply the resolved destination once, without fetching earlier images or tracks.
-  async function start(id, stepIndex = 0) {
+  async function start(id, stepIndex = 0, presentMode = false) {
     const trigger = card.ownerDocument?.activeElement;
     const all = await load();
     const lesson = all.find((item) => item.id === id);
     if (!lesson || !Array.isArray(lesson.steps) || !lesson.steps.length) return false;
     if (!card.contains?.(trigger)) returnTrigger = trigger;
-    return go(stepIndex, lesson, true);
+    const applied = go(stepIndex, lesson, true);
+    if (applied && presentMode) setPresenting(true);
+    return applied;
   }
 
   function stop() {
     play(null);
+    const wasPresenting = presenting;
+    presenting = false;
+    if (wasPresenting) onPresentChange?.(false);
     current = null;
     render();
     if (status) status.textContent = '';
@@ -383,5 +430,8 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
     current: () => (current?.applied ? { id: current.lesson.id, step: current.step } : null),
     // True while the lesson has placed the camera, so the app should not reframe it.
     holdsCamera: () => Boolean(current?.applied && sceneFor(current.lesson, current.step).camera),
+    presenting: () => presenting,
+    step,
+    setPresenting,
   };
 }

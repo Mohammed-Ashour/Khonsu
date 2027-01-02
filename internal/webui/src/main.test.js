@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { createLessonPlayer } from './lesson.js';
+import { createLessonPlayer, presentStepDelta } from './lesson.js';
 import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
 import { trackProblem } from './logic.js';
 
@@ -817,6 +817,7 @@ function shortcutApp({ dialog = null } = {}) {
     document: { querySelector: () => dialog },
     setSearchOpen: (open) => calls.push(`search ${open}`),
     setLive: (live) => calls.push(`live ${live}`),
+    lessonPlayer: null,
   }, source.match(/^const MODES = .*$/m)[0]);
   const press = (key, target = { closest: () => null }, extra = {}) => {
     const event = { key, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
@@ -853,6 +854,31 @@ test('keyboard shortcuts never fire while typing, in a dialog, with modifiers or
   const modal = shortcutApp({ dialog: {} });
   assert.equal(modal.press('/'), false);
   assert.deepEqual(modal.calls, []);
+});
+
+test('presenter mode routes the clicker keys to the lesson and suspends the other shortcuts', () => {
+  const steps = [];
+  const app = actualFunctions(['shortcutTarget', 'handleShortcut'], {
+    byId: () => ({ getAttribute: () => 'false', click() {}, focus() {} }),
+    document: { querySelector: () => null },
+    setSearchOpen: () => {}, setLive: () => {},
+    presentStepDelta,
+    lessonPlayer: { presenting: () => true, step: (delta) => steps.push(delta) },
+  }, source.match(/^const MODES = .*$/m)[0]);
+  const press = (key) => {
+    const event = { key, target: { closest: () => null }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    app.handleShortcut(event);
+    return event.defaultPrevented;
+  };
+  assert.equal(press('PageDown'), true);
+  assert.equal(press('ArrowRight'), true);
+  assert.equal(press(' '), true);
+  assert.equal(press('ArrowLeft'), true);
+  assert.equal(press('PageUp'), true);
+  assert.deepEqual(steps, [1, 1, 1, -1, -1]);
+  assert.equal(press('/'), false, 'the search shortcut is suspended, not prevented');
+  assert.equal(press('l'), false, 'the live shortcut is suspended');
+  assert.deepEqual(steps, [1, 1, 1, -1, -1], 'other keys do not step');
 });
 
 test('a viewing window offers a calendar file and a reminder that toggles', async () => {

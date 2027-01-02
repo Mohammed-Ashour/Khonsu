@@ -647,6 +647,23 @@ input::placeholder { color: var(--text-placeholder); opacity: 1; }
 .lesson-actions { flex: none; display: flex; justify-content: flex-end; gap: var(--s-2); padding: var(--s-3) var(--s-4) calc(var(--s-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg-1); }
 .lesson-actions .btn { min-width: 88px; }
 @media (max-width: 699px) { .lesson-actions .btn { min-height: 44px; flex: 1; } }
+
+/* Presenter mode: keep only the globe and the lesson card, with larger reading type. */
+.app.is-presenting { grid-template-rows: minmax(0, 1fr); grid-template-areas: "column view"; }
+.app.is-presenting .topbar,
+.app.is-presenting .modes,
+.app.is-presenting::before,
+.app.is-presenting .resizer { display: none; }
+.app.is-presenting .lesson-title { font-size: var(--fs-2xl); }
+.app.is-presenting .lesson-card .why-list,
+.app.is-presenting .lesson-prompt,
+.app.is-presenting .lesson-verdict { font-size: var(--fs-lg); line-height: var(--lh-body); }
+.lesson-present[aria-pressed="true"] { border-color: var(--accent-line); color: var(--accent); }
+.presenting-banner { margin: 0 0 var(--s-2); padding: var(--s-1) var(--s-2); border: 1px solid var(--accent-line); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-sm); font-weight: var(--fw-bold); }
+@media (prefers-reduced-motion: reduce) { .app.is-presenting { transition: none; } }
+@media (max-width: 699px) {
+  .app.is-presenting { grid-template-rows: 45dvh minmax(0, 1fr); grid-template-areas: "view" "column"; }
+}
 /* Learn takes a wider column on desktop so charts and figures are legible. */
 @media (min-width: 1100px) {
   .app[data-column="learn"] { grid-template-columns: min(max(var(--catalog-width, 360px), 600px), calc(100vw - 520px)) minmax(0, 1fr); }
