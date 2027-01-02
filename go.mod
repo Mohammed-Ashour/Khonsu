@@ -1,8 +1,8 @@
 module github.com/Mohammed-Ashour/khonsu
 
-go 1.22
+go 1.25
 
-toolchain go1.23.1
+toolchain go1.25.14
 
 require gopkg.in/yaml.v3 v3.0.1
 

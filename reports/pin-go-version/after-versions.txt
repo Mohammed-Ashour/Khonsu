@@ -1,0 +1,22 @@
+=== go.mod (pinned) ===
+3:go 1.25
+5:toolchain go1.25.14
+=== .github/workflows/go.yml setup-go / go-version lines ===
+24:      uses: actions/setup-go@v5
+26:        go-version: '1.25.14'
+40:      - uses: actions/setup-go@v5
+42:          go-version: '1.25.14'
+93:      - uses: actions/setup-go@v5
+95:          go-version: '1.25.14'
+112:      - uses: actions/setup-go@v5
+114:          go-version: '1.25.14'
+=== .github/workflows/release.yml ===
+17:      - uses: actions/setup-go@v5
+20:          go-version: '1.25.14'
+=== Dockerfile ===
+9:FROM golang:1.25-alpine AS build
+=== README.md ===
+38:Download a binary from [GitHub Releases](https://github.com/Mohammed-Ashour/khonsu/releases/latest), or install it with Go 1.25 or newer:
+=== mise.toml (new) ===
+[tools]
+go = "1.25.14"

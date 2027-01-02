@@ -1,0 +1,55 @@
+=== pinned toolchain ===
+go version go1.25.14 linux/amd64
+
+=== go build ./... (exit 0 = pass) ===
+BUILD: PASS
+
+=== go test ./... ===
+?   	github.com/Mohammed-Ashour/khonsu	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/cmd	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/examples/basic	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/examples/celestrak_tle	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/examples/tui-demo	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/examples/visualization	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/internal/accounts	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/catalog	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/elements	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/extensions	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/ical	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/knowledge	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/orbit	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/output	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/internal/sgp4	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/celestraksw	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/donki	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/earthsearch	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/feed	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/gcat	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/gibs	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/internal/sources/goes	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/internal/sources/himawari	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/launchlibrary	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/noaalsa	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/nsidc	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/openmeteo	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/satnogs	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/spacetrack	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/swpc	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/wikidata	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/tools/notices	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/internal/watch	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/internal/webui	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/celestrak	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/pkg/locate	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/pkg/logger	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/server	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/pkg/templates	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/tle	(cached)
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/tui	(cached)
+?   	github.com/Mohammed-Ashour/khonsu/pkg/tui/data	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/pkg/utils	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/visual	(cached)
+
+=== go mod tidy check (should be no diff) ===
+all modules verified
