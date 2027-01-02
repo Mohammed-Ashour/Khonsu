@@ -10,13 +10,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Mohammed-Ashour/go-satellite-v2/pkg/satellite"
-	"github.com/Mohammed-Ashour/go-satellite-v2/pkg/tle"
 	"github.com/Mohammed-Ashour/khonsu/internal/catalog"
 	"github.com/Mohammed-Ashour/khonsu/internal/elements"
 	"github.com/Mohammed-Ashour/khonsu/internal/orbit"
 	"github.com/Mohammed-Ashour/khonsu/internal/output"
-	"github.com/Mohammed-Ashour/khonsu/pkg/logger"
 )
 
 type Satellite struct {
@@ -42,7 +39,6 @@ func newHandler(store elementSource) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/satellite-groups", a.listGroups)
 	mux.HandleFunc("/api/satellites", a.listSatellites)
-	mux.HandleFunc("/api/location", a.location)
 	mux.HandleFunc("/api/v1/position", a.positionV1)
 	a.registerAppRoutes(mux)
 	return mux
@@ -80,56 +76,6 @@ func (a api) listSatellites(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(satellites, func(i, j int) bool { return satellites[i].Name < satellites[j].Name })
 	writeJSON(w, satellites)
-}
-func (a api) location(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("norad_id")
-	if err := catalog.ValidateNoradID(id); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	record, meta, err := a.store.FetchElementByNorad(r.Context(), id)
-	if err != nil {
-		http.Error(w, "Unable to fetch TLE data", upstreamStatus(err))
-		return
-	}
-	prop, err := orbit.New(record)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	state, err := prop.At(time.Now())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	if err := orbit.ValidateState(state); err != nil {
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	if meta.Stale {
-		w.Header().Set("Warning", `110 khonsu "Response is stale"`)
-	}
-	writeJSON(w, elementLocation(record, state))
-}
-func locationResponse(record tle.TLE, now time.Time) map[string]interface{} {
-	return legacyLocation(record, orbit.At(satellite.NewSatelliteFromTLE(record, satellite.GravityWGS84), now))
-}
-func legacyLocation(record tle.TLE, state orbit.State) map[string]interface{} {
-	pos := state.PositionTEMEKm
-	return map[string]interface{}{"name": record.Name, "eci": map[string]float64{"x": pos.X, "y": pos.Y, "z": pos.Z}, "info": map[string]float64{"latitude": state.LatDeg, "longitude": state.LonDeg, "altitude": state.AltKm}, "tle": map[string]string{"line1": record.Line1.LineString, "line2": record.Line2.LineString}}
-}
-func elementLocation(record elements.Record, state orbit.State) map[string]interface{} {
-	var legacy tle.TLE
-	legacy.Name = record.Name
-	if record.LegacyTLE != nil {
-		legacy = *record.LegacyTLE
-	}
-	response := legacyLocation(legacy, state)
-	if record.SourceFormat == "gp-json" {
-		response["source_format"] = record.SourceFormat
-		response["element_data"] = json.RawMessage(record.Raw)
-	}
-	return response
 }
 func (a api) positionV1(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, err error) {
@@ -214,10 +160,9 @@ func writeJSON(w http.ResponseWriter, value any) {
 	fmt.Fprintln(w, string(bytes))
 }
 
-// Serve owns its mux and stops when ctx is canceled. It serves the JSON API, and
-// files from staticDir only when one is given. It applies the same read-only,
-// same-site and loopback-host checks as the web app.
-func Serve(ctx context.Context, addr, staticDir string) error {
+// Serve owns its mux and stops when ctx is canceled. It serves the JSON API and
+// applies the same read-only, same-site and loopback-host checks as the web app.
+func Serve(ctx context.Context, addr string) error {
 	if addr == "" {
 		addr = ":http" // Matches http.Server's meaning of an empty address.
 	}
@@ -225,15 +170,12 @@ func Serve(ctx context.Context, addr, staticDir string) error {
 	if err != nil {
 		return err
 	}
-	return serveListener(ctx, listener, guardLoopback(listener, apiHandler(staticDir)))
+	return serveListener(ctx, listener, guardLoopback(listener, apiHandler()))
 }
 
-func apiHandler(staticDir string) http.Handler {
+func apiHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", NewHandler())
-	if staticDir != "" {
-		mux.Handle("/", http.FileServer(http.Dir(staticDir)))
-	}
 	return readOnlySameSite(mux)
 }
 
@@ -259,12 +201,4 @@ func serveListener(ctx context.Context, listener net.Listener, handler http.Hand
 		return nil
 	}
 	return err
-}
-
-// StartServer retains the historical entry point. CLI callers use Serve to
-// receive bind errors and control shutdown.
-func StartServer() {
-	if err := Serve(context.Background(), ":8080", "public"); err != nil {
-		logger.Error("HTTP server failed", "error", err)
-	}
 }
