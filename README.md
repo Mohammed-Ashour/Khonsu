@@ -150,7 +150,7 @@ Press **Learn** to open four chapters next to the globe.
 
   These steps open the Orbit tab and play the timeline, so you watch the real satellite move. Three more compare views of the data, such as GOES East's visible and infrared bands.
 
-  Every lesson also has a **presenter mode** for teaching: *Present* folds the app chrome away, enlarges the lesson type, and PageDown/PageUp or the arrow keys step through, so a wireless clicker works. A link with `present=1` opens straight into it, one URL per step. See [the web app guide](docs/web-app.md#using-it).
+  Every lesson also has a **presenter mode** for teaching: *Present* folds the app chrome away, enlarges the lesson text, and PageDown/PageUp or the arrow keys step through, so a wireless clicker works. A link with `present=1` opens straight into it, one URL per step. See [the web app guide](docs/web-app.md#using-it).
 
 <table>
   <tr>
@@ -165,7 +165,7 @@ Press **Learn** to open four chapters next to the globe.
 
 ![Learn's Kinds of data chapter showing imaging radar: it works at night and through cloud, is used for Copernicus flood maps and European ground motion maps, and is collected by Sentinel-1](assets/web-learn.jpg)
 
-![Presenter mode during a lesson: the top bar and mode tabs fold away, a Presenting mark shows above the enlarged lesson text, and PageDown steps to the next step](reports/presentation-mode/presenter.gif)
+![Presenter mode during a lesson: the top bar and mode tabs fold away, a Presenting mark shows above the enlarged lesson text, and PageDown steps to the next step](assets/presenter-demo.gif)
 
 The charts use records Khonsu downloads when you open them: [NSIDC's Sea Ice Index](https://nsidc.org/data/g02135/versions/4) and [NOAA's satellite sea level record](https://www.star.nesdis.noaa.gov/socd/lsa/SeaLevelRise/). Scientific claims link to their sources, and [What satellites measure](docs/what-satellites-measure.md) lists them all.
 
@@ -228,7 +228,7 @@ Most MCP clients take a command and arguments rather than a URL:
 }
 ```
 
-![A khonsu mcp session: the initialize handshake, tools/list with the four tools, a get_satellite_report call returning the ISS report with its plain-language explanation, and a ping](reports/mcp-server/mcp-server.gif)
+![A khonsu mcp session: the initialize handshake, tools/list with the four tools, a get_satellite_report call returning the ISS report with its plain-language explanation, and a ping](assets/mcp-demo.gif)
 
 Tool execution failures come back inside the result with `isError: true`, so the assistant can read the message and recover; protocol errors such as an unknown method or invalid params are JSON-RPC errors. See [docs/mcp.md](docs/mcp.md) for the full tool schemas and a raw example session.
 
