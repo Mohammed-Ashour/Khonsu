@@ -113,7 +113,14 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 		if pe, ok := err.(*rpcError); ok {
 			return nil, pe
 		}
-		return nil, &rpcError{Code: codeToolError, Message: err.Error()}
+		// Tool execution failures are reported inside a successful tools/call
+		// result with isError:true (the MCP contract), so the client can
+		// inspect the failure and recover. JSON-RPC errors are reserved for
+		// protocol-level problems (unknown method, invalid params).
+		return map[string]any{
+			"content": []any{map[string]any{"type": "text", "text": err.Error()}},
+			"isError": true,
+		}, nil
 	}
 	return map[string]any{
 		"content": []any{map[string]any{"type": "text", "text": text}},
@@ -126,38 +133,52 @@ func paramsError(format string, a ...any) error {
 	return &rpcError{Code: codeInvalidParams, Message: "Invalid params: " + fmt.Sprintf(format, a...)}
 }
 
-func argString(args map[string]any, key string) (string, bool) {
-	v, ok := args[key]
-	if !ok {
-		return "", false
+// requiredString reads a required string argument. Numbers are coerced to
+// their decimal form; a missing key, an empty string, or any other type is an
+// invalid-params error.
+func requiredString(args map[string]any, key string) (string, error) {
+	v, present := args[key]
+	if !present {
+		return "", paramsError("%s is required", key)
 	}
 	switch t := v.(type) {
 	case string:
-		return t, true
-	case json.Number:
-		return t.String(), true
+		if strings.TrimSpace(t) == "" {
+			return "", paramsError("%s is required", key)
+		}
+		return strings.TrimSpace(t), nil
 	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64), true
+		return strconv.FormatFloat(t, 'f', -1, 64), nil
 	}
-	return "", false
+	return "", paramsError("%s must be a string", key)
 }
 
-func argFloat(args map[string]any, key string) (float64, bool) {
-	v, ok := args[key]
+// requiredFloat reads a required numeric argument.
+func requiredFloat(args map[string]any, key string) (float64, error) {
+	v, present := args[key]
+	if !present {
+		return 0, paramsError("%s is required", key)
+	}
+	f, ok := v.(float64)
 	if !ok {
-		return 0, false
+		return 0, paramsError("%s must be a number", key)
 	}
-	switch t := v.(type) {
-	case float64:
-		return t, true
-	case json.Number:
-		f, err := t.Float64()
-		if err != nil {
-			return 0, false
-		}
-		return f, true
+	return f, nil
+}
+
+// optionalFloat reads an optional numeric argument: an absent key yields the
+// default, a present key of the wrong type is an invalid-params error rather
+// than a silent fallback to the default.
+func optionalFloat(args map[string]any, key string, def float64) (float64, error) {
+	v, present := args[key]
+	if !present {
+		return def, nil
 	}
-	return 0, false
+	f, ok := v.(float64)
+	if !ok {
+		return 0, paramsError("%s must be a number", key)
+	}
+	return f, nil
 }
 
 type searchHit struct {
@@ -166,9 +187,9 @@ type searchHit struct {
 }
 
 func (s *Server) searchSatellites(ctx context.Context, args map[string]any) (string, error) {
-	query, ok := argString(args, "query")
-	if !ok || strings.TrimSpace(query) == "" {
-		return "", paramsError("query is required")
+	query, err := requiredString(args, "query")
+	if err != nil {
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
@@ -192,26 +213,28 @@ func (s *Server) searchSatellites(ctx context.Context, args map[string]any) (str
 }
 
 func (s *Server) getPasses(ctx context.Context, args map[string]any) (string, error) {
-	noradID, ok := argString(args, "norad_id")
-	if !ok || strings.TrimSpace(noradID) == "" {
-		return "", paramsError("norad_id is required")
+	noradID, err := requiredString(args, "norad_id")
+	if err != nil {
+		return "", err
 	}
-	noradID = strings.TrimSpace(noradID)
-	lat, ok := argFloat(args, "lat")
-	if !ok {
-		return "", paramsError("lat is required")
+	if err := catalog.ValidateNoradID(noradID); err != nil {
+		return "", paramsError("norad_id: %v", err)
 	}
-	lon, ok := argFloat(args, "lon")
-	if !ok {
-		return "", paramsError("lon is required")
+	lat, err := requiredFloat(args, "lat")
+	if err != nil {
+		return "", err
 	}
-	alt := 0.0
-	if v, ok := argFloat(args, "alt"); ok {
-		alt = v
+	lon, err := requiredFloat(args, "lon")
+	if err != nil {
+		return "", err
 	}
-	hours := defaultPassesHours
-	if v, ok := argFloat(args, "hours"); ok {
-		hours = v
+	alt, err := optionalFloat(args, "alt", 0)
+	if err != nil {
+		return "", err
+	}
+	hours, err := optionalFloat(args, "hours", defaultPassesHours)
+	if err != nil {
+		return "", err
 	}
 	if hours <= 0 || hours > maxPassesHours {
 		return "", paramsError("hours must be greater than 0 and at most 720")
@@ -251,11 +274,13 @@ func (s *Server) getPasses(ctx context.Context, args map[string]any) (string, er
 }
 
 func (s *Server) getSatelliteReport(ctx context.Context, args map[string]any) (string, error) {
-	noradID, ok := argString(args, "norad_id")
-	if !ok || strings.TrimSpace(noradID) == "" {
-		return "", paramsError("norad_id is required")
+	noradID, err := requiredString(args, "norad_id")
+	if err != nil {
+		return "", err
 	}
-	noradID = strings.TrimSpace(noradID)
+	if err := catalog.ValidateNoradID(noradID); err != nil {
+		return "", paramsError("norad_id: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	record, meta, err := s.store().FetchElementByNorad(ctx, noradID)
@@ -291,17 +316,17 @@ func (s *Server) getSatelliteReport(ctx context.Context, args map[string]any) (s
 }
 
 func (s *Server) getTonight(ctx context.Context, args map[string]any) (string, error) {
-	lat, ok := argFloat(args, "lat")
-	if !ok {
-		return "", paramsError("lat is required")
+	lat, err := requiredFloat(args, "lat")
+	if err != nil {
+		return "", err
 	}
-	lon, ok := argFloat(args, "lon")
-	if !ok {
-		return "", paramsError("lon is required")
+	lon, err := requiredFloat(args, "lon")
+	if err != nil {
+		return "", err
 	}
-	alt := 0.0
-	if v, ok := argFloat(args, "alt"); ok {
-		alt = v
+	alt, err := optionalFloat(args, "alt", 0)
+	if err != nil {
+		return "", err
 	}
 	obs := orbit.Observer{Lat: lat, Lon: lon, Alt: alt}
 	if err := obs.Validate(); err != nil {

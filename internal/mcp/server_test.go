@@ -258,3 +258,134 @@ func TestInitializeHandshake(t *testing.T) {
 		t.Fatalf("protocolVersion = %v", result["protocolVersion"])
 	}
 }
+
+func TestParseError(t *testing.T) {
+	s := newTestServer(t)
+	resp, write := s.Handle(context.Background(), []byte(`not valid json`))
+	if !write {
+		t.Fatal("parse error must produce a response")
+	}
+	m := decodeResponse(t, string(resp))
+	if _, ok := m["result"]; ok {
+		t.Fatalf("parse error must not carry a result member: %v", m)
+	}
+	errObj, ok := m["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("parse error must carry an error member: %v", m)
+	}
+	if code, _ := errObj["code"].(float64); int(code) != codeParseError {
+		t.Fatalf("error code = %v, want %d", errObj["code"], codeParseError)
+	}
+	if id, present := m["id"]; !present || id != nil {
+		t.Fatalf("parse error id = %v (present=%v), want explicit null", id, present)
+	}
+}
+
+func TestInvalidRequestShapes(t *testing.T) {
+	s := newTestServer(t)
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"wrong version", `{"jsonrpc":"1.0","id":1,"method":"ping"}`},
+		{"missing method", `{"jsonrpc":"2.0","id":2}`},
+		{"object id", `{"jsonrpc":"2.0","id":{},"method":"ping"}`},
+		{"boolean id", `{"jsonrpc":"2.0","id":true,"method":"ping"}`},
+		{"batch array", `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`},
+		{"scalar", `42`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, write := s.Handle(context.Background(), []byte(tc.input))
+			if !write {
+				t.Fatal("invalid request must produce a response")
+			}
+			m := decodeResponse(t, string(resp))
+			if _, ok := m["result"]; ok {
+				t.Fatalf("invalid request must not carry a result member: %v", m)
+			}
+			errObj, ok := m["error"].(map[string]any)
+			if !ok {
+				t.Fatalf("invalid request must carry an error member: %v", m)
+			}
+			if code, _ := errObj["code"].(float64); int(code) != codeInvalidRequest {
+				t.Fatalf("error code = %v, want %d", errObj["code"], codeInvalidRequest)
+			}
+		})
+	}
+}
+
+func TestInvalidParamsWrongType(t *testing.T) {
+	s := newTestServer(t)
+	cases := []struct {
+		name    string
+		params  string
+		wantMsg string
+	}{
+		{"hours as string", `{"name":"get_passes","arguments":{"norad_id":"25544","lat":30.0,"lon":31.0,"hours":"720"}}`, "hours must be a number"},
+		{"lat as string", `{"name":"get_passes","arguments":{"norad_id":"25544","lat":"abc","lon":31.0}}`, "lat must be a number"},
+		{"alt as bool", `{"name":"get_tonight","arguments":{"lat":30.0,"lon":31.0,"alt":false}}`, "alt must be a number"},
+		{"malformed norad_id", `{"name":"get_satellite_report","arguments":{"norad_id":"abc"}}`, "norad_id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, write := s.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":`+tc.params+`}`))
+			if !write {
+				t.Fatal("invalid params must produce a response")
+			}
+			m := decodeResponse(t, string(resp))
+			errObj, ok := m["error"].(map[string]any)
+			if !ok {
+				t.Fatalf("wrong-typed params must produce a JSON-RPC error, got: %v", m)
+			}
+			if code, _ := errObj["code"].(float64); int(code) != codeInvalidParams {
+				t.Fatalf("error code = %v, want %d", errObj["code"], codeInvalidParams)
+			}
+			if msg, _ := errObj["message"].(string); !strings.Contains(msg, tc.wantMsg) {
+				t.Fatalf("error message = %q, want it to contain %q", msg, tc.wantMsg)
+			}
+		})
+	}
+}
+
+// newFailingTestServer returns a server whose every upstream fetch fails, to
+// exercise the tool-runtime-failure path.
+func newFailingTestServer(t *testing.T) *Server {
+	t.Helper()
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return gpResponse(http.StatusNotFound, "not found"), nil
+	})}
+	store := catalog.NewStoreWithClient(t.TempDir(), time.Hour, client)
+	return &Server{
+		Version: "test",
+		Store:   store,
+		Now:     func() time.Time { return time.Date(2025, 1, 2, 5, 0, 0, 0, time.UTC) },
+	}
+}
+
+func TestToolRuntimeFailureIsErrorResult(t *testing.T) {
+	s := newFailingTestServer(t)
+	resp, write := s.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_satellite_report","arguments":{"norad_id":"25544"}}}`))
+	if !write {
+		t.Fatal("tool failure must produce a response")
+	}
+	m := decodeResponse(t, string(resp))
+	if _, ok := m["error"]; ok {
+		t.Fatalf("tool runtime failure must not be a JSON-RPC error (MCP contract): %v", m)
+	}
+	result, ok := m["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("tool runtime failure must carry a result member: %v", m)
+	}
+	if result["isError"] != true {
+		t.Fatalf("isError = %v, want true", result["isError"])
+	}
+	content, ok := result["content"].([]any)
+	if !ok || len(content) == 0 {
+		t.Fatalf("content missing: %v", result)
+	}
+	first, ok := content[0].(map[string]any)
+	if !ok || first["type"] != "text" || first["text"] == "" {
+		t.Fatalf("content[0] = %v, want a non-empty text entry", content[0])
+	}
+}

@@ -43,10 +43,15 @@ Supported methods:
 | `tools/call`               | request      | Invokes one read-only tool                     |
 | `ping`                     | request      | Liveness check; returns an empty result        |
 
-Unknown methods return a JSON-RPC error with code `-32601` and message
-`Method not found`. Malformed parameters return `-32602` (`Invalid params`).
-A tool that fails at runtime (for example a NORAD ID CelesTrak does not have)
-returns `-32000` with the underlying message.
+Protocol errors are JSON-RPC error responses: unparsable input returns
+`-32700` (Parse error) and structurally invalid requests (wrong version,
+missing method, invalid id, batch arrays) return `-32600` (Invalid Request),
+both with `id: null` when no request id can be determined. Unknown methods
+return `-32601` (`Method not found`); malformed parameters return `-32602`
+(`Invalid params`). A tool that fails at runtime (for example a NORAD ID
+CelesTrak does not have) returns a successful `tools/call` result whose
+content carries the underlying message with `isError: true`, per the MCP
+contract, so the client can inspect the failure and recover.
 
 ## Tools
 

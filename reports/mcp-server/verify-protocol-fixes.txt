@@ -1,0 +1,20 @@
+=== live protocol re-verification after review fixes (reviewing agent) ===
+binary: mise x go@1.26.12 -- go build . ; run: khonsu mcp (stdio)
+
+--- malformed JSON (was: error embedded in result) ---
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
+--- wrong version / batch array / object id (was: -32700 or silent) ---
+{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"Invalid Request"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}
+--- wrong-typed hours (was: silent 24h default) ---
+{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"Invalid params: hours must be a number"}}
+--- unknown NORAD (was: JSON-RPC -32000; now: isError result per MCP contract) ---
+{"jsonrpc":"2.0","id":4,"result":{"content":[{"text":"celestrak.org answered 404 Not Found","type":"text"}],"isError":true}}
+--- usage error (was: help text on stdout) ---
+exit=1 stdout_bytes=0
+khonsu mcp: flag provided but not defined: -bogus-flag
+usage: khonsu mcp   (speaks JSON-RPC 2.0 over stdio; takes no flags)
+flag provided but not defined: -bogus-flag
+
+--- full test suite: go test ./... all packages ok; gofmt clean; go vet clean ---

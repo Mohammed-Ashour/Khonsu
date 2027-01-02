@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"os"
 
 	"github.com/Mohammed-Ashour/khonsu/internal/mcp"
@@ -15,6 +16,18 @@ func init() {
 		Description: "Runs a read-only MCP server that speaks JSON-RPC 2.0 over stdio. " +
 			"Only protocol messages are written to stdout; diagnostics go to stderr.",
 		Action: runMCP,
+		// Stdout carries only JSON-RPC protocol messages: route usage
+		// diagnostics to the error stream instead of the default help
+		// printer, which writes to stdout.
+		OnUsageError: func(ctx context.Context, c *cli.Command, err error, isSubcommand bool) error {
+			w := c.ErrWriter
+			if w == nil {
+				w = os.Stderr
+			}
+			fmt.Fprintf(w, "khonsu mcp: %v\n", err)
+			fmt.Fprintln(w, "usage: khonsu mcp   (speaks JSON-RPC 2.0 over stdio; takes no flags)")
+			return err
+		},
 	})
 }
 

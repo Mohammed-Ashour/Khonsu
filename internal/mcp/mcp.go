@@ -48,9 +48,6 @@ const (
 	codeMethodNotFound = -32601
 	codeInvalidParams  = -32602
 	codeInternalError  = -32603
-	// codeToolError reports a failed tool execution, for example a satellite
-	// that CelesTrak does not have.
-	codeToolError = -32000
 )
 
 // rpcRequest is one incoming JSON-RPC message. ID is kept raw so the response
@@ -64,7 +61,7 @@ type rpcRequest struct {
 
 type rpcResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id"`
 	Result  any             `json:"result,omitempty"`
 	Error   *rpcError       `json:"error,omitempty"`
 }
@@ -125,26 +122,50 @@ func (s *Server) Handle(ctx context.Context, raw []byte) (response []byte, write
 	}
 	var req rpcRequest
 	if err := json.Unmarshal(line, &req); err != nil {
-		return mustResponse(nil, rpcError{Code: codeParseError, Message: "Parse error"}), true
+		// Valid JSON of the wrong shape (a batch array, a scalar, wrongly
+		// typed fields) is an invalid request; unparsable bytes are a parse
+		// error. Both carry id:null because no request id can be determined.
+		var shape any
+		if json.Unmarshal(line, &shape) == nil {
+			return errorResponse(nil, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
+		}
+		return errorResponse(nil, &rpcError{Code: codeParseError, Message: "Parse error"}), true
 	}
 	if req.JSONRPC != "2.0" {
-		return mustResponse(req.ID, rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
+		return errorResponse(req.ID, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
+	}
+	if req.Method == "" {
+		return errorResponse(req.ID, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
+	}
+	if !validID(req.ID) {
+		return errorResponse(nil, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
 	}
 	// A missing id marks a notification; requests carry an id member.
 	if req.ID == nil {
-		if req.Method == "notifications/initialized" {
-			return nil, false
-		}
 		return nil, false
-	}
-	if req.Method == "" {
-		return mustResponse(req.ID, rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
 	}
 	result, rpcErr := s.dispatch(ctx, req.Method, req.Params)
 	if rpcErr != nil {
 		return errorResponse(req.ID, rpcErr), true
 	}
 	return mustResponse(req.ID, result), true
+}
+
+// validID reports whether a raw JSON-RPC id is absent (notification), null,
+// a string, or a number. Objects, arrays and booleans are invalid.
+func validID(id json.RawMessage) bool {
+	if id == nil {
+		return true
+	}
+	var v any
+	if err := json.Unmarshal(id, &v); err != nil {
+		return false
+	}
+	switch v.(type) {
+	case nil, string, float64:
+		return true
+	}
+	return false
 }
 
 // dispatch routes a method to its handler, returning either a result value or
