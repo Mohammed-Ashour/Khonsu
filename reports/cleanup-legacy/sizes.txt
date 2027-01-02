@@ -1,0 +1,10 @@
+Legacy public/ prototype removal — file-count/size summary
+
+BEFORE (main @ 1555fd4):
+  public/index.html                  300 lines, 11911 bytes
+  public/catalog-requests.mjs         59 lines,  2368 bytes
+  public/catalog-requests.test.mjs   147 lines,  6008 bytes
+  total                               3 files,  506 lines, 20287 bytes
+
+AFTER (cleanup/legacy-stack):
+  public/ deleted                     0 files,    0 lines,     0 bytes

@@ -22,7 +22,7 @@ Omitted `CENTER_NAME`, `REF_FRAME`, `TIME_SYSTEM` and `MEAN_ELEMENT_THEORY` mean
 
 Versioned output remains schema 1.0. Provenance reports the actual `source_format`, either `tle` or `gp-json`. GP reports include the original object as `element_data` and an empty legacy `tle` string. Text reports show the original GP object. No conversion fabricates fixed-column TLE text. CSV report columns remain unchanged.
 
-The legacy HTTP location endpoint retains its existing fields and adds `source_format` and `element_data` for GP records. Its `tle.line1` and `tle.line2` are empty for GP input. The versioned position endpoint carries the catalog ID and source provenance.
+The versioned position endpoint carries the catalog ID and source provenance.
 
 JSON caches live under `elements/norad/*.json` and `elements/groups/*.json` inside the configured cache directory. Old `norad/*.tle` and `groups/*.tle` files remain usable while fresh, or as stale fallback if a refresh fails. Existing valid JSON takes priority. Malformed or mismatched downloads never replace a usable cache. Freshness uses retrieval time, independently of element epoch.
 
