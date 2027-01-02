@@ -25,14 +25,17 @@ khonsu mcp --print-config
   "mcpServers": {
     "khonsu": {
       "command": "/usr/local/bin/khonsu",
-      "args": ["mcp"]
+      "args": [
+        "mcp"
+      ]
     }
   }
 }
 ```
 
-The `command` path is the absolute, symlink-resolved path of the khonsu binary
-you ran the command with, so install khonsu first (a release binary or
+The `command` path is the absolute path of the khonsu binary you ran the
+command with (symlinks are kept as invoked, so package-manager links stay
+valid across upgrades), so install khonsu first (a release binary or
 `go install`) and run `--print-config` from that same binary. For example,
 Claude Desktop reads `claude_desktop_config.json`; other clients take the same
 `mcpServers` shape in their own config file.

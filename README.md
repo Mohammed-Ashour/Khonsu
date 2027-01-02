@@ -224,7 +224,12 @@ Most MCP clients take a command and arguments rather than a URL — `khonsu mcp 
 ```json
 {
   "mcpServers": {
-    "khonsu": { "command": "khonsu", "args": ["mcp"] }
+    "khonsu": {
+      "command": "khonsu",
+      "args": [
+        "mcp"
+      ]
+    }
   }
 }
 ```

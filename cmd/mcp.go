@@ -4,14 +4,17 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/Mohammed-Ashour/khonsu/internal/mcp"
 	"github.com/urfave/cli/v3"
 )
 
 func init() {
-	RootCmd.Commands = append(RootCmd.Commands, &cli.Command{
+	RootCmd.Commands = append(RootCmd.Commands, newMCPCommand())
+}
+
+func newMCPCommand() *cli.Command {
+	return &cli.Command{
 		Name:  "mcp",
 		Usage: "Serve the Model Context Protocol over stdio",
 		Description: "Runs a read-only MCP server that speaks JSON-RPC 2.0 over stdio. " +
@@ -33,7 +36,7 @@ func init() {
 			fmt.Fprintln(w, "usage: khonsu mcp [--print-config]   (serve MCP over stdio, or print a client config)")
 			return err
 		},
-	})
+	}
 }
 
 // runMCP owns the stdio discipline: JSON-RPC protocol messages go to the
@@ -44,14 +47,14 @@ func runMCP(ctx context.Context, c *cli.Command) error {
 		out = os.Stdout
 	}
 	if c.Bool("print-config") {
+		// Use the path as invoked, without resolving symlinks: for
+		// package-manager layouts (Homebrew Cellar) the symlink is the
+		// stable path that survives upgrades, while the resolved path
+		// pins a version. On Linux os.Executable already reports the
+		// kernel-resolved path.
 		exe, err := os.Executable()
 		if err != nil {
 			return err
-		}
-		// Resolve symlinks so the client config points at the real binary
-		// even when khonsu was started through a link on PATH.
-		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = resolved
 		}
 		cfg, err := mcp.ClientConfig(exe)
 		if err != nil {

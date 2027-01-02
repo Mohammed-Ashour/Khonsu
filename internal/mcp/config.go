@@ -11,7 +11,7 @@ type clientConfig struct {
 
 type serverConfig struct {
 	Command string   `json:"command"`
-	Args   []string `json:"args"`
+	Args    []string `json:"args"`
 }
 
 // ClientConfig returns a paste-ready MCP client configuration for the khonsu
