@@ -660,7 +660,6 @@ input::placeholder { color: var(--text-placeholder); opacity: 1; }
 .app.is-presenting .lesson-verdict { font-size: var(--fs-lg); line-height: var(--lh-body); }
 .lesson-present[aria-pressed="true"] { border-color: var(--accent-line); color: var(--accent); }
 .presenting-banner { margin: 0 0 var(--s-2); padding: var(--s-1) var(--s-2); border: 1px solid var(--accent-line); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-sm); font-weight: var(--fw-bold); }
-@media (prefers-reduced-motion: reduce) { .app.is-presenting { transition: none; } }
 @media (max-width: 699px) {
   .app.is-presenting { grid-template-rows: 45dvh minmax(0, 1fr); grid-template-areas: "view" "column"; }
 }

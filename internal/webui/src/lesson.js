@@ -329,7 +329,11 @@ export function createLessonPlayer({ api, element, card, list, layers, showSatel
     bar.setAttribute('aria-hidden', 'true');
     bar.style?.setProperty?.('--progress', `${((current.step + 1) / total) * 100}%`);
     header.append(progress, bar);
-    if (presenting) header.append(element('p', 'presenting-banner', 'Presenting'));
+    if (presenting) {
+      const banner = element('p', 'presenting-banner', 'Presenting');
+      banner.setAttribute('role', 'status');
+      header.append(banner);
+    }
     header.append(heading);
     const body = element('div', 'lesson-body');
     body.append(...nodes);

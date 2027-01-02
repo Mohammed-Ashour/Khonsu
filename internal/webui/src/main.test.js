@@ -881,6 +881,32 @@ test('presenter mode routes the clicker keys to the lesson and suspends the othe
   assert.deepEqual(steps, [1, 1, 1, -1, -1], 'other keys do not step');
 });
 
+test('presenter mode keeps native Space activation on focused controls', () => {
+  const steps = [];
+  const app = actualFunctions(['shortcutTarget', 'handleShortcut'], {
+    byId: () => ({ getAttribute: () => 'false', click() {}, focus() {} }),
+    document: { querySelector: () => null },
+    setSearchOpen: () => {}, setLive: () => {},
+    presentStepDelta,
+    lessonPlayer: { presenting: () => true, step: (delta) => steps.push(delta) },
+  }, source.match(/^const MODES = .*$/m)[0]);
+  const press = (key, target) => {
+    const event = { key, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    app.handleShortcut(event);
+    return event.defaultPrevented;
+  };
+  const onButton = { closest: (selector) => (selector.startsWith('button') ? {} : null) };
+  // Space on a focused control (Exit presentation, Close, an answer choice)
+  // activates that control natively instead of stepping the lesson.
+  assert.equal(press(' ', onButton), false);
+  assert.deepEqual(steps, []);
+  // Clicker keys still step when focus is not on a control, and page keys
+  // keep stepping even on a control (they have no native button behavior).
+  assert.equal(press(' ', { closest: () => null }), true);
+  assert.equal(press('PageDown', onButton), true);
+  assert.deepEqual(steps, [1, 1]);
+});
+
 test('a viewing window offers a calendar file and a reminder that toggles', async () => {
   const start = Date.now() + 3 * 3600000;
   const visible = { start: { at: new Date(start).toISOString(), azimuth_deg: 225 }, peak: { at: new Date(start + 120000).toISOString(), elevation_deg: 40, azimuth_deg: 180 }, end: { at: new Date(start + 300000).toISOString(), azimuth_deg: 90 } };

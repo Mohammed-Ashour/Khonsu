@@ -2228,6 +2228,11 @@ function handleShortcut(event) {
   // Presenter mode owns the stage: the clicker keys step the lesson, and the other
   // global shortcuts and timeline keys are suspended until the teacher exits.
   if (lessonPlayer?.presenting()) {
+    // Native activation wins on focused controls: Space must still press a
+    // focused button (Exit presentation, Close, an answer choice) instead of
+    // stepping the lesson. Arrow and page keys have no native button
+    // behavior, so they keep stepping.
+    if (key === ' ' && event.target?.closest?.('button, a, summary, [role="tab"], [role="option"]')) return;
     const delta = presentStepDelta(key);
     if (delta) {
       event.preventDefault();
