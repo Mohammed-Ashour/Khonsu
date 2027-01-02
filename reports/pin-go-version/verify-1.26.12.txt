@@ -1,0 +1,71 @@
+=== pinned toolchain ===
+go version go1.26.12 linux/amd64
+
+=== go build ./... ===
+BUILD: PASS
+
+=== go test ./... ===
+?   	github.com/Mohammed-Ashour/khonsu/examples/visualization	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/internal/accounts	0.013s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/catalog	0.590s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/elements	0.013s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/extensions	1.772s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/ical	0.012s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/knowledge	0.131s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/orbit	5.235s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/output	0.013s
+?   	github.com/Mohammed-Ashour/khonsu/internal/sgp4	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources	0.008s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/celestraksw	0.008s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/donki	0.014s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/earthsearch	0.016s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/feed	0.022s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/gcat	0.021s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/gibs	0.090s
+?   	github.com/Mohammed-Ashour/khonsu/internal/sources/goes	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/internal/sources/himawari	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/launchlibrary	0.047s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/noaalsa	0.016s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/nsidc	0.014s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/openmeteo	0.049s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/satnogs	0.035s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/spacetrack	0.051s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/swpc	0.151s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/sources/wikidata	0.100s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/tools/notices	0.025s
+ok  	github.com/Mohammed-Ashour/khonsu/internal/watch	1.169s
+?   	github.com/Mohammed-Ashour/khonsu/internal/webui	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/celestrak	0.021s
+?   	github.com/Mohammed-Ashour/khonsu/pkg/locate	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/pkg/logger	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/server	0.214s
+?   	github.com/Mohammed-Ashour/khonsu/pkg/templates	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/tle	0.005s
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/tui	0.055s
+?   	github.com/Mohammed-Ashour/khonsu/pkg/tui/data	[no test files]
+?   	github.com/Mohammed-Ashour/khonsu/pkg/utils	[no test files]
+ok  	github.com/Mohammed-Ashour/khonsu/pkg/visual	0.012s
+
+=== go vet ./... ===
+VET: PASS
+
+=== go mod tidy check ===
+go: downloading gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c
+go: downloading github.com/onsi/ginkgo v1.2.1-0.20160509182050-5437a97bf824
+go: downloading github.com/onsi/gomega v0.0.0-20160516222431-c73e51675ad2
+go: downloading github.com/stretchr/testify v1.10.0
+go: downloading github.com/kylelemons/godebug v1.1.0
+go: downloading github.com/rogpeppe/go-internal v1.9.0
+go: downloading github.com/kr/text v0.2.0
+go: downloading github.com/davecgh/go-spew v1.1.1
+go: downloading github.com/pmezard/go-difflib v1.0.0
+go: downloading gopkg.in/yaml.v2 v2.0.0-20160301204022-a83829b6f129
+TIDY: CLEAN (no changes)
+
+=== notices regeneration check (CI webui job replica) ===
+NOTICES: CLEAN (git diff --exit-code would pass)
+
+=== internal/webui npm test ===
+ℹ pass 314 ℹ fail 0 
+=== pkg/templates npm test ===
+ℹ pass 13 ℹ fail 0 
