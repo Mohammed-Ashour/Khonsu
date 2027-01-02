@@ -6,7 +6,7 @@
 # The server has no authentication. Publishing the port on 127.0.0.1 keeps it
 # on this machine; see docs/web-app.md#docker before exposing it further.
 
-FROM golang:1.25-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

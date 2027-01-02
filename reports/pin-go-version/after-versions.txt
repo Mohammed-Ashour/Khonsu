@@ -1,0 +1,26 @@
+=== go.mod (pinned) ===
+3:go 1.26
+5:toolchain go1.26.12
+=== .github/workflows/go.yml setup-go / go-version lines ===
+24:      uses: actions/setup-go@v5
+26:        go-version: '1.26.12'
+40:      - uses: actions/setup-go@v5
+42:          go-version: '1.26.12'
+91:      - uses: actions/setup-go@v5
+93:          go-version: '1.26.12'
+110:      - uses: actions/setup-go@v5
+112:          go-version: '1.26.12'
+=== .github/workflows/release.yml ===
+17:      - uses: actions/setup-go@v5
+20:          go-version: '1.26.12'
+=== Dockerfile ===
+9:FROM golang:1.26.12-alpine AS build
+=== README.md ===
+38:Download a binary from [GitHub Releases](https://github.com/Mohammed-Ashour/khonsu/releases/latest), or install it with Go 1.26 or newer:
+=== mise.toml (new) ===
+[tools]
+go = "1.26.12"
+=== THIRD_PARTY_NOTICES.md ===
+regenerated under go1.26.12; Go stdlib LICENSE text updated (Copyright 2009 The Go Authors. / Google LLC)
+=== internal/extensions/templates/go/go.mod.tmpl ===
+intentionally left at go 1.22: generated plugins keep a low floor so they build on users older toolchains (documented exception)
