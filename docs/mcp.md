@@ -33,10 +33,11 @@ khonsu mcp --print-config
 }
 ```
 
-The `command` path is the absolute path of the khonsu binary you ran the
-command with (symlinks are kept as invoked, so package-manager links stay
-valid across upgrades), so install khonsu first (a release binary or
-`go install`) and run `--print-config` from that same binary. For example,
+The `command` path is what `os.Executable` reports for the khonsu binary you
+ran the command with: on macOS an invoked symlink is kept (so Homebrew links
+stay valid across upgrades), on Linux it is the kernel-resolved path. Install
+khonsu first (a release binary or `go install`) and run `--print-config` from
+that same binary. For example,
 Claude Desktop reads `claude_desktop_config.json`; other clients take the same
 `mcpServers` shape in their own config file.
 

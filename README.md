@@ -219,13 +219,13 @@ Four tools, each returning the same versioned JSON envelope the CLI prints:
 | `get_satellite_report` | the full report, including the plain-language orbit explanation |
 | `get_tonight` | the next naked-eye viewing windows for the ISS at a location |
 
-Most MCP clients take a command and arguments rather than a URL — `khonsu mcp --print-config` prints this config for the binary you ran:
+Most MCP clients take a command and arguments rather than a URL — `khonsu mcp --print-config` prints this config for the binary you ran (the path varies by installation):
 
 ```json
 {
   "mcpServers": {
     "khonsu": {
-      "command": "khonsu",
+      "command": "/usr/local/bin/khonsu",
       "args": [
         "mcp"
       ]
