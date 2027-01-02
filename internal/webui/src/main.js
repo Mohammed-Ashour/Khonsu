@@ -11,7 +11,7 @@ import { createDossier } from './dossier.js';
 import { appendSources, createDataTab } from './datatab.js';
 import { createResizers } from './resize.js';
 import { createGroupPicker } from './grouppicker.js';
-import { createLessonPlayer, lessonFromUrl, withLesson } from './lesson.js';
+import { createLessonPlayer, lessonFromUrl, presentStepDelta, withLesson } from './lesson.js';
 import { createLearnHub } from './learn.js';
 import { createSkyBar } from './skybar.js';
 import { icon, setIcon } from './ui.js';
@@ -142,7 +142,7 @@ function selectedEntry() {
 }
 
 function syncUrl() {
-  history.replaceState(null, '', withLesson(buildUrlState(trackedIds(), state.selected) || location.pathname, lessonPlayer?.current()));
+  history.replaceState(null, '', withLesson(buildUrlState(trackedIds(), state.selected) || location.pathname, lessonPlayer?.current(), lessonPlayer?.presenting()));
 }
 
 function dayAndClock(time) {
@@ -1853,9 +1853,9 @@ function revealLesson() {
   }
 }
 
-async function startLesson(id, step = 0) {
+async function startLesson(id, step = 0, present = false) {
   if (readingColumn !== 'lesson') lessonReturnColumn = readingColumn;
-  await lessonPlayer.start(id, step);
+  await lessonPlayer.start(id, step, present);
   if (!byId('lesson-card').hidden) revealLesson();
 }
 
@@ -2225,6 +2225,21 @@ function shortcutTarget(event) {
 function handleShortcut(event) {
   if (!shortcutTarget(event)) return;
   const key = event.key;
+  // Presenter mode owns the stage: the clicker keys step the lesson, and the other
+  // global shortcuts and timeline keys are suspended until the teacher exits.
+  if (lessonPlayer?.presenting()) {
+    // Native activation wins on focused controls: Space must still press a
+    // focused button (Exit presentation, Close, an answer choice) instead of
+    // stepping the lesson. Arrow and page keys have no native button
+    // behavior, so they keep stepping.
+    if (key === ' ' && event.target?.closest?.('button, a, summary, [role="tab"], [role="option"]')) return;
+    const delta = presentStepDelta(key);
+    if (delta) {
+      event.preventDefault();
+      lessonPlayer.step(delta);
+    }
+    return;
+  }
   if (key === '/') {
     event.preventDefault();
     const input = byId('filter-input');
@@ -2343,6 +2358,10 @@ async function start() {
       byId('catalog-title').focus();
     },
     onChange: lessonChanged,
+    onPresentChange(presenting) {
+      document.querySelector('.app')?.classList?.toggle('is-presenting', presenting);
+      syncUrl();
+    },
   });
   learnHub = createLearnHub({
     api,
@@ -2404,7 +2423,7 @@ async function start() {
   layers.start().then(() => {
     if (state.tab === 'data') dataTab.render();
     // A shared lesson link starts once the views are known, so its pictures can show.
-    if (initialLesson) startLesson(initialLesson.id, initialLesson.step);
+    if (initialLesson) startLesson(initialLesson.id, initialLesson.step, initialLesson.present);
   });
   skyBar = createSkyBar({
     api,
