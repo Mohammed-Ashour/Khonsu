@@ -122,7 +122,7 @@ func TestGPJSONHTTPPreservesNineDigitID(t *testing.T) {
 	}
 }
 
-func TestAPIServerRefusesWritesAndCrossSiteCallsAndServesNoFilesByDefault(t *testing.T) {
+func TestAPIServerRefusesWritesAndCrossSiteCalls(t *testing.T) {
 	handler := apiHandler()
 	for _, tc := range []struct {
 		method, path, site string
