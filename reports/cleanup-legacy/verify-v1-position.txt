@@ -1,0 +1,33 @@
+=== independent verification (main tree reviewer) of cleanup/legacy-stack @ 1b165e9 ===
+binary built with: mise x go@1.26.12 -- go build .
+server run as: khonsu server --addr 127.0.0.1:8101
+
+=== GET /api/location?name=ISS (legacy route, expect 404) ===
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+X-Content-Type-Options: nosniff
+Date: Sat, 02 Jan 2027 12:18:43 GMT
+Content-Length: 19
+
+
+=== GET / (legacy static root, expect 404) ===
+HTTP/1.1 404 Not Found
+Content-Type: text/plain; charset=utf-8
+X-Content-Type-Options: nosniff
+Date: Sat, 02 Jan 2027 12:18:43 GMT
+Content-Length: 19
+
+
+=== GET /api/v1/position?norad_id=25544&time=2026-10-24T05:01:11Z (versioned replacement, expect 200) ===
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Sat, 02 Jan 2027 12:18:43 GMT
+Content-Length: 524
+
+{
+  "schema_version": "1.0",
+  "kind": "position",
+  "data": {
+    "catalog_id": "25544",
+    "evaluated_at": "2026-10-24T05:01:11Z",
+    "latitude_deg": 0.714617163949763,
