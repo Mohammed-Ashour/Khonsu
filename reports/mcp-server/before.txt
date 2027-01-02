@@ -1,0 +1,5 @@
+$ khonsu mcp   (commit 1555fd4, before this change)
+exit status: 127
+--- stderr ---
+khonsu: extension "mcp" not found on PATH
+--- stdout ---
