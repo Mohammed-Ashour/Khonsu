@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/Mohammed-Ashour/khonsu/internal/mcp"
 	"github.com/urfave/cli/v3"
@@ -16,6 +17,9 @@ func init() {
 		Description: "Runs a read-only MCP server that speaks JSON-RPC 2.0 over stdio. " +
 			"Only protocol messages are written to stdout; diagnostics go to stderr.",
 		Action: runMCP,
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "print-config", Usage: "Print a paste-ready MCP client config and exit"},
+		},
 		// Stdout carries only JSON-RPC protocol messages: route usage
 		// diagnostics to the error stream instead of the default help
 		// printer, which writes to stdout.
@@ -26,7 +30,7 @@ func init() {
 			if w == nil {
 				w = os.Stderr
 			}
-			fmt.Fprintln(w, "usage: khonsu mcp   (speaks JSON-RPC 2.0 over stdio; takes no flags)")
+			fmt.Fprintln(w, "usage: khonsu mcp [--print-config]   (serve MCP over stdio, or print a client config)")
 			return err
 		},
 	})
@@ -35,12 +39,30 @@ func init() {
 // runMCP owns the stdio discipline: JSON-RPC protocol messages go to the
 // command's writer, and every diagnostic goes to its error writer.
 func runMCP(ctx context.Context, c *cli.Command) error {
-	in, out, errOut := c.Reader, c.Writer, c.ErrWriter
-	if in == nil {
-		in = os.Stdin
-	}
+	out := c.Writer
 	if out == nil {
 		out = os.Stdout
+	}
+	if c.Bool("print-config") {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		// Resolve symlinks so the client config points at the real binary
+		// even when khonsu was started through a link on PATH.
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		cfg, err := mcp.ClientConfig(exe)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, string(cfg))
+		return nil
+	}
+	in, errOut := c.Reader, c.ErrWriter
+	if in == nil {
+		in = os.Stdin
 	}
 	if errOut == nil {
 		errOut = os.Stderr

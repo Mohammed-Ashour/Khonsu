@@ -10,6 +10,33 @@ the orbital math.
 khonsu mcp
 ```
 
+## Install in one step
+
+Most MCP clients configure stdio servers with a command and arguments. Print a
+paste-ready config for the binary you are running, paste it into your client's
+MCP config, and restart the client:
+
+```sh
+khonsu mcp --print-config
+```
+
+```json
+{
+  "mcpServers": {
+    "khonsu": {
+      "command": "/usr/local/bin/khonsu",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The `command` path is the absolute, symlink-resolved path of the khonsu binary
+you ran the command with, so install khonsu first (a release binary or
+`go install`) and run `--print-config` from that same binary. For example,
+Claude Desktop reads `claude_desktop_config.json`; other clients take the same
+`mcpServers` shape in their own config file.
+
 The command never exits until standard input closes (or it is interrupted). It
 uses only the Go standard library for the protocol itself; the tools reuse the
 existing `internal/catalog`, `internal/orbit` and `internal/output` packages.

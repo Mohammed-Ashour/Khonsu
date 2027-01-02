@@ -207,6 +207,7 @@ khonsu viz 25544                                            # a 3D orbit page yo
 
 ```bash
 khonsu mcp        # serve MCP over stdio; point your assistant's MCP client at it
+khonsu mcp --print-config   # or print a paste-ready client config and exit
 ```
 
 Four tools, each returning the same versioned JSON envelope the CLI prints:
@@ -218,7 +219,7 @@ Four tools, each returning the same versioned JSON envelope the CLI prints:
 | `get_satellite_report` | the full report, including the plain-language orbit explanation |
 | `get_tonight` | the next naked-eye viewing windows for the ISS at a location |
 
-Most MCP clients take a command and arguments rather than a URL:
+Most MCP clients take a command and arguments rather than a URL — `khonsu mcp --print-config` prints this config for the binary you ran:
 
 ```json
 {

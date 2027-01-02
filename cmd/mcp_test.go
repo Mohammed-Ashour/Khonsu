@@ -18,6 +18,23 @@ func TestMCPCommandRegistered(t *testing.T) {
 	t.Fatal("mcp command is not registered")
 }
 
+func TestMCPCommandHasPrintConfigFlag(t *testing.T) {
+	for _, c := range RootCmd.Commands {
+		if c.Name != "mcp" {
+			continue
+		}
+		for _, f := range c.Flags {
+			for _, name := range f.Names() {
+				if name == "print-config" {
+					return
+				}
+			}
+		}
+		t.Fatal("mcp command has no print-config flag")
+	}
+	t.Fatal("mcp command is not registered")
+}
+
 func TestMCPCommandServesPing(t *testing.T) {
 	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n")
 	var out strings.Builder
