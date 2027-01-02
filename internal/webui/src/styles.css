@@ -72,8 +72,8 @@
   --fs-sm: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
-  --fs-xl: 20px;
-  --fs-2xl: 24px;
+  --fs-xl: clamp(16px, 15px + 0.35vw, 20px);
+  --fs-2xl: clamp(19px, 17px + 0.5vw, 24px);
   --lh-tight: 1.2;
   --lh-body: 1.55;
   --fw-medium: 560;
