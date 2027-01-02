@@ -35,7 +35,7 @@ Khonsu was the ancient Egyptian god of the Moon. His name means "traveller", whi
 
 ## Get started
 
-Download a binary from [GitHub Releases](https://github.com/Mohammed-Ashour/khonsu/releases/latest), or install it with Go 1.25 or newer:
+Download a binary from [GitHub Releases](https://github.com/Mohammed-Ashour/khonsu/releases/latest), or install it with Go 1.26 or newer:
 
 ```bash
 go install github.com/Mohammed-Ashour/khonsu@latest
