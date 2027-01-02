@@ -10,6 +10,7 @@
 <p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="#what-you-can-do">What you can do</a> ·
+  <a href="#mcp-server">MCP server</a> ·
   <a href="#where-the-data-comes-from">Data</a> ·
   <a href="#development">Development</a>
 </p>
@@ -25,7 +26,7 @@ Satellites cross your sky every night, but most trackers only give you numbers. 
 - **A moment to look up.** It tells you when a satellite will pass over you, whether you'll be able to see it, and whether clouds will be in the way.
 - **An understanding of what you see.** It explains in plain words why each orbit is the way it is and what each satellite measures, and links every sentence to a source.
 - **A view of the planet they watch.** See recent clouds and daily Earth imagery, explore published findings about events such as Hurricane Maria, and find where Sentinel-2 and Landsat recently captured scenes.
-- **Tools you own.** Khonsu is one program that runs on your computer, with a web app, a terminal app and a command line. It needs no account.
+- **Tools you own.** Khonsu is one program that runs on your computer, with a web app, a terminal app, a command line and an [MCP server](#mcp-server) that lets AI assistants answer satellite questions for you. It needs no account.
 
 Khonsu was the ancient Egyptian god of the Moon. His name means "traveller", which may refer to the Moon's nightly journey across the sky ([Wikipedia](https://en.wikipedia.org/wiki/Khonsu)). This project follows newer travellers along the same path. It was previously called TLEGO.
 
@@ -149,6 +150,8 @@ Press **Learn** to open four chapters next to the globe.
 
   These steps open the Orbit tab and play the timeline, so you watch the real satellite move. Three more compare views of the data, such as GOES East's visible and infrared bands.
 
+  Every lesson also has a **presenter mode** for teaching: *Present* folds the app chrome away, enlarges the lesson type, and PageDown/PageUp or the arrow keys step through, so a wireless clicker works. A link with `present=1` opens straight into it, one URL per step. See [the web app guide](docs/web-app.md#using-it).
+
 <table>
   <tr>
     <td width="50%"><img src="assets/story-puerto-rico.gif" alt="Qualitative Suomi NPP ENCC illustrations for July and September 2017; their brightness cannot be compared to infer power outages"></td>
@@ -161,6 +164,8 @@ Press **Learn** to open four chapters next to the globe.
 </table>
 
 ![Learn's Kinds of data chapter showing imaging radar: it works at night and through cloud, is used for Copernicus flood maps and European ground motion maps, and is collected by Sentinel-1](assets/web-learn.jpg)
+
+![Presenter mode during a lesson: the top bar and mode tabs fold away, a Presenting mark shows above the enlarged lesson text, and PageDown steps to the next step](reports/presentation-mode/presenter.gif)
 
 The charts use records Khonsu downloads when you open them: [NSIDC's Sea Ice Index](https://nsidc.org/data/g02135/versions/4) and [NOAA's satellite sea level record](https://www.star.nesdis.noaa.gov/socd/lsa/SeaLevelRise/). Scientific claims link to their sources, and [What satellites measure](docs/what-satellites-measure.md) lists them all.
 
@@ -195,6 +200,37 @@ khonsu viz 25544                                            # a 3D orbit page yo
 ```
 
 `passes` and `tonight` write [calendar files](docs/extensions.md#calendar-files) directly, and `/api/v1/tonight?format=ics` does the same over HTTP. Commands Khonsu lacks can come from [extensions](docs/extensions.md), small programs any language can provide. More: [the web app guide](docs/web-app.md), [visibility estimates](docs/visibility.md), [orbit estimates and their sources](docs/orbit-estimates.md), [element formats](docs/gp-elements.md) and [the orbit viewer](docs/visualization.md). Run `khonsu --help` for every command.
+
+## MCP server
+
+`khonsu mcp` hands the same catalog, pass plans and orbit explanations to AI assistants over the [Model Context Protocol](https://modelcontextprotocol.io), so you can ask *"when can I see the ISS from Cairo tonight?"* in your assistant instead of learning the CLI. It is read-only, speaks JSON-RPC 2.0 over stdio (protocol `2024-11-05`) with no new dependencies, and writes nothing but protocol messages to stdout.
+
+```bash
+khonsu mcp        # serve MCP over stdio; point your assistant's MCP client at it
+```
+
+Four tools, each returning the same versioned JSON envelope the CLI prints:
+
+| Tool | Answers |
+|---|---|
+| `search_satellites` | which satellites match a name or NORAD ID |
+| `get_passes` | when a satellite passes over a given observer |
+| `get_satellite_report` | the full report, including the plain-language orbit explanation |
+| `get_tonight` | the next naked-eye viewing windows for the ISS at a location |
+
+Most MCP clients take a command and arguments rather than a URL:
+
+```json
+{
+  "mcpServers": {
+    "khonsu": { "command": "khonsu", "args": ["mcp"] }
+  }
+}
+```
+
+![A khonsu mcp session: the initialize handshake, tools/list with the four tools, a get_satellite_report call returning the ISS report with its plain-language explanation, and a ping](reports/mcp-server/mcp-server.gif)
+
+Tool execution failures come back inside the result with `isError: true`, so the assistant can read the message and recover; protocol errors such as an unknown method or invalid params are JSON-RPC errors. See [docs/mcp.md](docs/mcp.md) for the full tool schemas and a raw example session.
 
 ## Your data stays yours
 
