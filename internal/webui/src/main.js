@@ -3,7 +3,7 @@ import { createGlobe } from './globe.js';
 import { createLayers } from './layers.js';
 import {
   annotatePasses, compassWord, darkWindowsOf, groupByNight, passReason, relativeDay, planWarnings, buildUrlState, canonicalId, clamp, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCoordinate, formatCountdown, formatDay, formatDuration,
-  dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, validId, windowFrom, zoneLabel,
+  dataAge, explanationView, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, trackProblem, validId, windowFrom, zoneLabel,
 } from './logic.js';
 import { sampleAt } from '../../../pkg/templates/viewer-state.js';
 import { renderSky, skySummary } from './sky.js';
@@ -26,6 +26,9 @@ const PASS_REFRESH_MS = 10 * 60000;
 const DEFAULT_ID = '25544';
 const TRACK_RETRY_MS = 60000;
 const COUNTDOWN_REFRESH_MS = 15000;
+// Width of the band around the scene midpoint inside which the satellite label keeps its side.
+// +/-10px keeps the 10px offset transform plus the label's max-width inside the scene.
+const LABEL_SIDE_BAND_PX = 20;
 const PLAN_HOURS = 48;
 const GROUP_HEAD_START_MS = 1500;
 const byId = (id) => document.getElementById(id);
@@ -150,6 +153,7 @@ function dayAndClock(time) {
 
 async function loadTrack(entry) {
   entry.error = null;
+  entry.permanent = false; // each attempt decides fresh whether its failure is deterministic
   entry.loading = true;
   clearTimeout(entry.retryTimer);
   entry.request = (entry.request ?? 0) + 1;
@@ -158,7 +162,16 @@ async function loadTrack(entry) {
   try {
     const result = await api.track(entry.id, state.window.start, state.observer);
     if (state.tracked.get(entry.id) !== entry) return;
+    // A decayed satellite or stale elements can come back with no usable samples; installing
+    // that would throw or draw NaN in the globe on every frame, so fail the load and keep
+    // the previous track.
+    const problem = trackProblem(result.data);
+    if (problem) {
+      entry.permanent = true; // deterministic: an automatic retry would never fix it
+      throw new Error(problem);
+    }
     entry.track = result.data;
+    entry.permanent = false;
     entry.name = result.data.name || entry.name;
     entry.provenance = result.provenance;
     entry.warnings = result.warnings;
@@ -174,9 +187,13 @@ async function loadTrack(entry) {
     if (isAbort(error)) return;
     // Keep any track already shown: a passing failure should not lose the satellite.
     entry.error = providerMessage(error.message);
-    entry.retryTimer = setTimeout(() => {
-      if (state.tracked.get(entry.id) === entry && entry.error) loadTrack(entry);
-    }, TRACK_RETRY_MS);
+    // Deterministic failures (empty or malformed tracks) will never succeed on retry and
+    // would keep hitting the provider every minute; only transient errors retry automatically.
+    if (!entry.permanent) {
+      entry.retryTimer = setTimeout(() => {
+        if (state.tracked.get(entry.id) === entry && entry.error) loadTrack(entry);
+      }, TRACK_RETRY_MS);
+    }
   } finally {
     if (entry.request === request) entry.loading = false;
     if (state.tracked.get(entry.id) === entry && entry.request === request) {
@@ -1278,15 +1295,23 @@ function announce(message) {
 // Your satellites' next viewing windows, for the home list. The selected satellite's full
 // plan has its own request; these ask only for the viewing windows, and only this server.
 const homePlans = new Map();
+// Bumped only when the plans map is invalidated (a new or cleared observer), so a refresh
+// still running for a previous observer stops instead of installing stale plans into the
+// cleared map. Ordinary overlapping refreshes never bump it, so they cannot abort each
+// other mid-plan and strand a plan in loading.
+let homePlansGeneration = 0;
 
 async function refreshHomePlans(force = false) {
   if (!state.observer) {
     homePlans.clear();
+    homePlansGeneration += 1;
     return;
   }
+  const generation = homePlansGeneration;
   const observer = state.observer;
   for (const id of homePlans.keys()) if (!state.tracked.has(id)) homePlans.delete(id);
   for (const entry of [...state.tracked.values()]) {
+    if (generation !== homePlansGeneration) return; // the observer changed mid-refresh
     if (!entry.track) continue;
     const key = `${entry.id}|${observer.lat}|${observer.lon}|${observer.alt}`;
     const held = homePlans.get(entry.id);
@@ -1311,6 +1336,7 @@ async function refreshHomePlans(force = false) {
       plan.error = providerMessage(error.message);
     }
     plan.loading = false;
+    if (generation !== homePlansGeneration) return; // the observer changed; the map was cleared
     if (homePlans.get(entry.id) === plan) renderTracked();
   }
 }
@@ -1447,17 +1473,26 @@ function renderTimeline() {
   byId('time-current').textContent = text;
 }
 
+// The side the satellite label is drawn on; null until the first visible render chooses one.
+let labelSide = null;
+
 function renderLabel() {
   const label = byId('sat-label');
   const position = globe?.selectedScreenPosition();
   const entry = selectedEntry();
   if (!position || !entry?.track) {
     label.hidden = true;
+    labelSide = null; // the next show chooses the side fresh from the marker's position
     return;
   }
   label.hidden = false;
   label.textContent = entry.name;
-  label.classList.toggle('is-left', position.x > byId('scene').clientWidth / 2);
+  // Follow mode pins the marker to the exact horizontal midpoint, where floating-point noise
+  // would flip the side every frame. Inside the band the label keeps its current side;
+  // outside it the plain midpoint rule applies, as before.
+  const offset = position.x - byId('scene').clientWidth / 2;
+  if (labelSide === null || Math.abs(offset) > LABEL_SIDE_BAND_PX / 2) labelSide = offset > 0;
+  if (label.classList.contains('is-left') !== labelSide) label.classList.toggle('is-left', labelSide);
   label.style.left = `${position.x}px`;
   label.style.top = `${position.y}px`;
 }
@@ -1473,19 +1508,20 @@ function renderCountdowns() {
 }
 
 function frame(timestamp, previous) {
-  const delta = previous ? Math.min(timestamp - previous, 1000) : 0;
-  if (state.live) {
-    state.time = Date.now();
-    if (needsNewWindow(state.window, state.time)) setWindowAround(state.time);
-  } else if (state.playing) {
-    state.time += delta * Number(byId('speed-select').value);
-    if (state.time >= state.window.end) {
-      state.time = state.window.end;
-      setPlaying(false);
-    }
-  }
-  // One bad update must not stop the clock and globe for good.
+  // One bad update must not stop the clock and globe for good: the whole body is guarded and
+  // the next frame is always scheduled, so even a throwing time update cannot kill the loop.
   try {
+    const delta = previous ? Math.min(timestamp - previous, 1000) : 0;
+    if (state.live) {
+      state.time = Date.now();
+      if (needsNewWindow(state.window, state.time)) setWindowAround(state.time);
+    } else if (state.playing) {
+      state.time += delta * Number(byId('speed-select').value);
+      if (state.time >= state.window.end) {
+        state.time = state.window.end;
+        setPlaying(false);
+      }
+    }
     if (globe) {
       globe.update(state.time);
       updateSightLine();
@@ -1502,11 +1538,14 @@ function frame(timestamp, previous) {
       lastCountdown = timestamp;
       renderCountdowns();
     }
+    // A clean frame rearms logging, so a recurring fault is reported again.
+    frameFailed = false;
   } catch (error) {
     if (!frameFailed) console.error(error);
     frameFailed = true;
+  } finally {
+    requestAnimationFrame((next) => frame(next, timestamp));
   }
-  requestAnimationFrame((next) => frame(next, timestamp));
 }
 
 // Observer
@@ -1531,6 +1570,7 @@ function saveObserver(observer, { shared = null } = {}) {
   // Cloud cover belongs to the old location, and any request still running for it is dropped.
   state.clouds = null;
   homePlans.clear();
+  homePlansGeneration += 1; // stop any refresh still running for the previous observer
   renderObserverLabel();
   renderAuroraLine();
   reloadAllTracks();

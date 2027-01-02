@@ -28,7 +28,10 @@ function sampleAt(points, time) {
   }
   const a = points[low], b = points[high];
   const start = Date.parse(a.time), end = Date.parse(b.time);
-  const fraction = Math.max(0, Math.min(1, (time - start) / (end - start)));
+  // A single sample or duplicate timestamps give a zero span; take the sample as-is rather
+  // than divide by zero, which would turn every interpolated field into NaN.
+  const span = end - start;
+  const fraction = span > 0 ? Math.max(0, Math.min(1, (time - start) / span)) : 0;
   const out = {};
   for (const key of ["x", "y", "z", "latitude_deg", "altitude_km", "speed_km_s"]) out[key] = a[key] + (b[key] - a[key]) * fraction;
   out.longitude_deg = wrap(angular(a.longitude_deg, b.longitude_deg, fraction, 360) + 180, 360) - 180;

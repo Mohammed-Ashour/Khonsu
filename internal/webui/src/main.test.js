@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { createLessonPlayer } from './lesson.js';
 import { brightnessDetail, brightnessExplanation, brightnessWord } from './brightness.js';
+import { trackProblem } from './logic.js';
 
 // main.js boots the browser on import. Evaluate its exact functions without booting it.
 const source = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
@@ -25,12 +26,16 @@ const deferred = () => {
 
 test('satellite labels face inward rather than clipping into the camera tools', () => {
   const flipped = [];
-  const label = { style: {}, classList: { toggle: (name, value) => flipped.push([name, value]) } };
+  const classes = new Set();
+  const label = { style: {}, classList: {
+    contains: (name) => classes.has(name),
+    toggle: (name, value) => { flipped.push([name, value]); if (value) classes.add(name); else classes.delete(name); },
+  } };
   let position = { x: 315, y: 280 };
   const app = actualFunctions(['renderLabel'], {
     byId: (id) => id === 'scene' ? { clientWidth: 390 } : label,
     globe: { selectedScreenPosition: () => position }, selectedEntry: () => ({ name: 'NAVSTAR 75', track: {} }),
-  });
+  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0] + '\nlet labelSide = null;');
   app.renderLabel();
   position = { x: 75, y: 280 };
   app.renderLabel();
@@ -39,6 +44,58 @@ test('satellite labels face inward rather than clipping into the camera tools', 
   position = null;
   app.renderLabel();
   assert.equal(label.hidden, true);
+});
+
+test('the label side is sticky inside the band around the midpoint and switches outside it', () => {
+  const classes = new Set();
+  const label = { style: {}, hidden: true, classList: {
+    contains: (name) => classes.has(name),
+    toggle: (name, value) => { if (value) classes.add(name); else classes.delete(name); },
+  } };
+  let position = { x: 0, y: 280 };
+  const app = actualFunctions(['renderLabel'], {
+    byId: (id) => id === 'scene' ? { clientWidth: 390 } : label,
+    globe: { selectedScreenPosition: () => position }, selectedEntry: () => ({ name: 'NAVSTAR 75', track: {} }),
+  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0] + '\nlet labelSide = null;');
+  const mid = 390 / 2; // 195; the 20px band spans offsets -10..+10
+  const sideAt = (x) => {
+    position = { x, y: 280 };
+    app.renderLabel();
+    return classes.has('is-left');
+  };
+  assert.equal(sideAt(mid + 40), true, 'clearly right of the midpoint puts the label on the left');
+  // Follow mode pins the marker to the midpoint; noise inside the band must not flip the side.
+  for (const offset of [0.0001, -0.0001, 5, -5, 9.9, -9.9, 10, -10, 0]) {
+    assert.equal(sideAt(mid + offset), true, `no flip inside the band at offset ${offset}`);
+  }
+  assert.equal(sideAt(mid - 10.1), false, 'clearly past the band switches the side');
+  for (const offset of [0, 9, -9, 6, -6]) {
+    assert.equal(sideAt(mid + offset), false, `the new side is kept inside the band at offset ${offset}`);
+  }
+  assert.equal(sideAt(mid + 10.1), true, 'switching back works the same way');
+  assert.equal(sideAt(mid + 100), true, 'outside the band the plain midpoint rule applies');
+  assert.equal(sideAt(mid - 100), false, 'outside the band the plain midpoint rule applies');
+});
+
+test('the label side initializes from the marker position and resets when hidden', () => {
+  const classes = new Set();
+  const label = { style: {}, hidden: true, classList: {
+    contains: (name) => classes.has(name),
+    toggle: (name, value) => { if (value) classes.add(name); else classes.delete(name); },
+  } };
+  let position = { x: 200, y: 280 }; // midpoint 195, offset +5: inside the band
+  const app = actualFunctions(['renderLabel'], {
+    byId: (id) => id === 'scene' ? { clientWidth: 390 } : label,
+    globe: { selectedScreenPosition: () => position }, selectedEntry: () => ({ name: 'NAVSTAR 75', track: {} }),
+  }, source.match(/^const LABEL_SIDE_BAND_PX = .*$/m)[0] + '\nlet labelSide = null;');
+  app.renderLabel();
+  assert.equal(classes.has('is-left'), true, 'the first show inside the band takes the side from the offset sign');
+  position = null;
+  app.renderLabel();
+  assert.equal(label.hidden, true);
+  position = { x: 190, y: 280 }; // offset -5, still inside the band
+  app.renderLabel();
+  assert.equal(classes.has('is-left'), false, 'a re-show inside the band re-initializes from the offset sign');
 });
 
 const TRANSIENT_IDS = ['pick-hint', 'sky-popover', 'group-popover', 'search-popover', 'menu-popover'];
@@ -327,7 +384,7 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
   const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 } };
   const homes = [];
   const app = actualFunctions(['addSatellite', 'showSatellite', 'loadTrack'], {
-    state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout,
+    state, canonicalId: String, api: { track: () => pending.promise }, clearTimeout, trackProblem,
     select: (id) => { state.selected = id; },
     globe: { setTrack() {}, select() {}, home: (id) => homes.push(id) },
     lessonPlayer: { holdsCamera: () => false }, refreshHomePlans() {}, noteFreshness() {},
@@ -337,10 +394,220 @@ test('a lesson frames an already-tracked pending satellite when its data arrives
   assert.equal(app.showSatellite('25544', { frame: true }), true);
   assert.equal(entry.framePending, true);
   assert.deepEqual(homes, []);
-  pending.resolve({ data: { name: 'ISS' } });
+  pending.resolve({ data: { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 7000, y: 0, z: 0, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }], sun_km: { x: 1, y: 0, z: 0 } } });
   await loading;
   assert.deepEqual(homes, ['25544']);
   assert.equal(entry.framePending, false);
+});
+
+for (const [label, data, message] of [
+  ['empty samples', { name: 'ISS', samples: [] }, 'The server returned no track samples for this time window.'],
+  ['missing samples', { name: 'ISS' }, 'The server returned no track samples for this time window.'],
+  ['a malformed sample', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: NaN, y: 0, z: 0, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['an unparseable sample time', { name: 'ISS', samples: [{ time: 'not-a-time', x: 1, y: 2, z: 3, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['a missing geodetic field', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3, latitude_deg: 0, longitude_deg: 0, altitude_km: 400 }], sun_km: { x: 1, y: 0, z: 0 } }, 'The server returned a malformed track sample.'],
+  ['a missing sun position', { name: 'ISS', samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3, latitude_deg: 0, longitude_deg: 0, altitude_km: 400, speed_km_s: 7.5 }] }, 'The server returned a track without a sun position.'],
+]) {
+  test(`loadTrack rejects ${label} and keeps the previous track`, async () => {
+    const previous = { samples: [{ time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3 }] };
+    const entry = { id: '25544', track: previous, error: null, loading: false };
+    const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+    const installed = [];
+    const app = actualFunctions(['loadTrack'], {
+      state, trackProblem,
+      api: { track: async () => ({ data, provenance: { cache_status: 'fresh' }, warnings: [] }) },
+      globe: { setTrack: (...args) => installed.push(args), select() {}, home() {} },
+      clearTimeout, setTimeout: () => 0,
+      isAbort: () => false, providerMessage: (message) => message,
+      noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+      renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+    }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+    await app.loadTrack(entry);
+    assert.equal(entry.track, previous, 'the previous track stays shown');
+    assert.deepEqual(installed, [], 'globe.setTrack never sees the invalid track');
+    assert.equal(entry.error, message);
+    assert.equal(entry.loading, false);
+  });
+}
+
+test('a permanent track failure sets the error but schedules no automatic retry', async () => {
+  const entry = { id: '25544', track: null, error: null, loading: false };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+  const timers = [];
+  const app = actualFunctions(['loadTrack'], {
+    state, trackProblem,
+    api: { track: async () => ({ data: { name: 'ISS', samples: [] }, provenance: { cache_status: 'fresh' }, warnings: [] }) },
+    globe: { setTrack() {}, select() {}, home() {} },
+    clearTimeout, setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isAbort: () => false, providerMessage: (message) => message,
+    noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+    renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+  }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+  await app.loadTrack(entry);
+  assert.equal(entry.error, 'The server returned no track samples for this time window.');
+  assert.equal(entry.permanent, true);
+  assert.deepEqual(timers, [], 'a deterministic failure never retries into the provider');
+});
+
+test('a transient track failure still schedules the automatic retry', async () => {
+  const entry = { id: '25544', track: null, error: null, loading: false };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+  const timers = [];
+  const app = actualFunctions(['loadTrack'], {
+    state, trackProblem,
+    api: { track: async () => { throw new Error('network down'); } },
+    globe: { setTrack() {}, select() {}, home() {} },
+    clearTimeout, setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isAbort: () => false, providerMessage: (message) => message,
+    noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+    renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+  }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+  await app.loadTrack(entry);
+  assert.equal(entry.error, 'network down');
+  assert.equal(timers.length, 1, 'a transient failure keeps the automatic retry');
+});
+
+test('a superseded home-plan refresh stops instead of installing old-observer plans', async () => {
+  const first = deferred();
+  const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const state = {
+    observer: { lat: 1, lon: 2, alt: 0 },
+    tracked: new Map([['25544', { id: '25544', track: {} }], ['60133', { id: '60133', track: {} }]]),
+  };
+  const app = actualFunctions(['refreshHomePlans'], {
+    state,
+    api: { nextVisible: (id) => (id === '25544' ? first.promise : Promise.resolve({ data: { passes: [], dark_start: null, dark_end: null } })) },
+    isAbort: (error) => error?.name === 'AbortError',
+    providerMessage: (message) => message,
+    renderTracked() {},
+  }, [
+    source.match(/^const PASS_REFRESH_MS = .*$/m)[0],
+    source.match(/^const PLAN_HOURS = .*$/m)[0],
+    'const homePlans = new Map();',
+    'let homePlansGeneration = 0;',
+    'globalThis.plans = homePlans;',
+    'globalThis.supersede = () => { homePlansGeneration += 1; homePlans.clear(); };',
+  ].join('\n'));
+  const running = app.refreshHomePlans();
+  app.supersede(); // the user saved a new observer: map cleared, generation bumped
+  state.observer = { lat: 50, lon: 6, alt: 0 };
+  first.reject(abort); // the new observer's request aborts the old one through the shared api key
+  await running;
+  assert.equal(app.plans.size, 0, 'the superseded refresh installed nothing into the cleared map');
+});
+
+test('overlapping refreshes for the same observer never strand a plan in loading', async () => {
+  const first = deferred();
+  let calls = 0;
+  const state = { observer: { lat: 1, lon: 2, alt: 0 }, tracked: new Map([['25544', { id: '25544', track: {} }]]) };
+  const app = actualFunctions(['refreshHomePlans'], {
+    state,
+    api: { nextVisible: () => { calls += 1; return first.promise; } },
+    isAbort: () => false, providerMessage: (message) => message, renderTracked() {},
+  }, [
+    source.match(/^const PASS_REFRESH_MS = .*$/m)[0],
+    source.match(/^const PLAN_HOURS = .*$/m)[0],
+    'const homePlans = new Map();',
+    'let homePlansGeneration = 0;',
+    'globalThis.plans = homePlans;',
+  ].join('\n'));
+  const runA = app.refreshHomePlans(); // sets the plan loading and awaits the fetch
+  const runB = app.refreshHomePlans(); // same observer: skips the loading plan without aborting run A
+  first.resolve({ data: { passes: [], dark_start: null, dark_end: null } });
+  await Promise.all([runA, runB]);
+  assert.equal(calls, 1, 'the overlapping refresh did not duplicate the request');
+  assert.equal(app.plans.get('25544').loading, false, 'the in-flight plan clears loading instead of stranding it');
+});
+
+test('a transient failure after a deterministic one still schedules the retry', async () => {
+  const entry = { id: '25544', track: null, error: null, loading: false, permanent: true };
+  const state = { tracked: new Map([['25544', entry]]), selected: '25544', window: { start: 0 }, observer: null };
+  const timers = [];
+  const app = actualFunctions(['loadTrack'], {
+    state, trackProblem,
+    api: { track: async () => { throw new Error('network down'); } },
+    globe: { setTrack() {}, select() {}, home() {} },
+    clearTimeout, setTimeout: (fn, ms) => { timers.push(ms); return 0; },
+    isAbort: () => false, providerMessage: (message) => message,
+    noteFreshness() {}, refreshHomePlans() {}, lessonPlayer: null,
+    renderTracked() {}, renderCatalog() {}, renderInspector() {}, renderStatus() {},
+  }, source.match(/^const TRACK_RETRY_MS = .*$/m)[0]);
+  await app.loadTrack(entry);
+  assert.equal(entry.error, 'network down');
+  assert.equal(timers.length, 1, 'the per-attempt flag resets, so a later transient failure retries');
+});
+
+// Drives the real frame() by hand, with its module-level timers and a readable frameFailed.
+function frameFixture({ state, globe, needsNewWindow = () => false, setWindowAround = () => {} }) {
+  const scheduled = [];
+  const errors = [];
+  const app = actualFunctions(['frame'], {
+    state, globe,
+    byId: () => ({ open: false, value: '1' }),
+    needsNewWindow, setWindowAround, setPlaying() {},
+    updateSightLine() {}, renderLabel() {},
+    renderTimeline() {}, renderLiveStatus() {}, renderNow() {}, renderCountdowns() {},
+    console: { error: (error) => errors.push(error) },
+    requestAnimationFrame: (callback) => scheduled.push(callback),
+  }, [
+    ...['lastDomUpdate', 'lastCountdown', 'frameFailed'].map((name) => source.match(new RegExp(`^let ${name} = .*$`, 'm'))[0]),
+    source.match(/^const COUNTDOWN_REFRESH_MS = .*$/m)[0],
+    'globalThis.frameState = () => ({ frameFailed, lastDomUpdate, lastCountdown });',
+  ].join('\n'));
+  return { app, scheduled, errors };
+}
+
+test('an update error does not freeze the globe: the next frame renders and a recurring error is logged again', () => {
+  const state = { live: false, playing: false, time: 1000, window: { start: 0, end: 100000 }, skyView: 'home' };
+  let fail = true;
+  let renders = 0;
+  const { app, scheduled, errors } = frameFixture({
+    state,
+    globe: {
+      update() { if (fail) throw new TypeError('Cannot read properties of undefined'); },
+      render() { renders += 1; },
+    },
+  });
+  app.frame(1000, 0);
+  assert.equal(renders, 0, 'the failing frame never reaches render');
+  assert.equal(errors.length, 1, 'the first error is logged');
+  assert.equal(scheduled.length, 1, 'the next frame is still scheduled');
+  fail = false;
+  app.frame(1100, 1000);
+  assert.equal(renders, 1, 'the frame after the error renders again');
+  assert.equal(app.frameState().frameFailed, false, 'a clean frame clears the failure flag');
+  fail = true;
+  app.frame(1200, 1100);
+  assert.equal(errors.length, 2, 'a recurring error is logged again instead of being swallowed');
+  assert.equal(scheduled.length, 3, 'the loop keeps scheduling frames');
+});
+
+test('an exception in the live time update cannot kill the frame loop', () => {
+  const state = { live: true, playing: false, time: 0, window: { start: 0, end: 100000 }, skyView: 'home' };
+  let broken = true;
+  let renders = 0;
+  const { app, scheduled, errors } = frameFixture({
+    state,
+    globe: { update() {}, render() { renders += 1; } },
+    needsNewWindow: () => true,
+    setWindowAround: () => { if (broken) throw new Error('window blew up'); },
+  });
+  app.frame(1000, 0);
+  assert.equal(errors.length, 1, 'the time-update error is caught');
+  assert.equal(renders, 0);
+  assert.equal(scheduled.length, 1, 'the next animation frame is still scheduled');
+  scheduled[0](2000);
+  assert.equal(scheduled.length, 2, 'the scheduled callback is the real next frame and reschedules');
+  assert.equal(errors.length, 1, 'a continuing failure is still logged only once');
+  broken = false;
+  scheduled[1](3000);
+  assert.equal(renders, 1, 'once the fault clears, frames render again');
+  assert.equal(app.frameState().frameFailed, false, 'a clean frame rearms error logging');
+  assert.equal(scheduled.length, 3);
+  broken = true;
+  scheduled[2](4000);
+  assert.equal(errors.length, 2, 'a fault after a clean frame is logged again');
+  assert.equal(scheduled.length, 4, 'the loop survives every failure');
 });
 
 test('the lesson tab adapter refreshes only when the tab changes', () => {

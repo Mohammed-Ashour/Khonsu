@@ -14,6 +14,17 @@ test("interpolation follows timestamps and takes the short path across the date 
   assert.equal(sampleAt(points, Date.parse(start) - 1e3).x, 0);
   assert.equal(sampleAt(points, Date.parse(end) + 1e3).x, 10);
 });
+test("a single sample or duplicate timestamps never interpolate to NaN", () => {
+  const single = [point(start, 7, 10, 0)];
+  const at = sampleAt(single, Date.parse(start));
+  assert.equal(at.x, 7);
+  assert.ok(Number.isFinite(at.longitude_deg));
+  assert.ok(Number.isFinite(at.gmst_rad));
+  const duplicate = [point(start, 7, 10, 0), point(start, 9, 20, 0)];
+  const d = sampleAt(duplicate, Date.parse(start));
+  assert.ok(Number.isFinite(d.x) && Number.isFinite(d.longitude_deg) && Number.isFinite(d.gmst_rad));
+});
+
 test("group playback uses only the shared interval", () => {
   const points = [point(start, 0, 0, 0), point(end, 10, 0, 0)];
   const other = [point("2026-10-24T00:00:03Z", 3, 0, 0), point("2026-10-24T00:00:20Z", 20, 0, 0)];

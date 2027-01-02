@@ -3,8 +3,22 @@ import { test } from 'node:test';
 import {
   annotatePasses, planWarnings, activeTransmitters, buildUrlState, canonicalId, cloudAtTime, compassPoint, elementAgeDays, filterSatellites, formatClock, formatCountdown, formatDay, formatDuration,
   compassWord, darkWindowsOf, groupByNight, passReason, relativeDay,
-  dataAge, describeKp, explanationView, measuresView, formatFrequency, groupScenes, latestKp, launchLabel, nextLaunch, sameObjectName, summarizeHistory, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, PALETTE, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, trailRange, validId, windowFrom,
+  dataAge, describeKp, explanationView, measuresView, formatFrequency, groupScenes, latestKp, launchLabel, nextLaunch, sameObjectName, summarizeHistory, lookAt, MAX_TRACKED, migrateStorage, needsNewWindow, nextColor, PALETTE, parseObserver, parseUrlState, passesOverlap, providerMessage, readStoredObserver, safeStorage, sharedObserver, shortCoordinate, sunlitAt, trackProblem, trailRange, validId, windowFrom,
 } from './logic.js';
+
+test('trackProblem accepts a drawable track and names what is wrong with the rest', () => {
+  const sample = { time: '2026-11-14T12:00:00Z', x: 1, y: 2, z: 3, latitude_deg: 4, longitude_deg: 5, altitude_km: 400, speed_km_s: 7.5 };
+  const good = { samples: [sample], sun_km: { x: 1, y: 0, z: 0 } };
+  assert.equal(trackProblem(good), null);
+  assert.match(trackProblem({ samples: [] }), /no track samples/);
+  assert.match(trackProblem({}), /no track samples/);
+  assert.match(trackProblem(null), /no track samples/);
+  assert.match(trackProblem({ samples: [{ ...sample, x: NaN }], sun_km: { x: 1, y: 0, z: 0 } }), /malformed track sample/);
+  assert.match(trackProblem({ samples: [{ ...sample, latitude_deg: undefined }], sun_km: { x: 1, y: 0, z: 0 } }), /malformed track sample/);
+  assert.match(trackProblem({ samples: [{ ...sample, speed_km_s: NaN }], sun_km: { x: 1, y: 0, z: 0 } }), /malformed track sample/);
+  assert.match(trackProblem({ samples: [{ ...sample, time: 'bad' }], sun_km: { x: 1, y: 0, z: 0 } }), /malformed track sample/);
+  assert.match(trackProblem({ samples: [sample] }), /without a sun position/);
+});
 
 test('compass points cover the circle and wrap', () => {
   assert.equal(compassPoint(0), 'N');

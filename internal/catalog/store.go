@@ -111,60 +111,6 @@ func (s *Store) FetchGroups() ([]Group, error) {
 	return groups, nil
 }
 
-type SearchResult struct {
-	TLEs          []tle.TLE
-	GroupsCovered int
-	GroupsTotal   int
-	Warnings      []string
-}
-
-// Search scans the configured groups, retaining partial results when a group
-// cannot be fetched. Matching is case-insensitive across satellite names/IDs.
-func (s *Store) Search(ctx context.Context, query string) (SearchResult, error) {
-	groups, err := s.FetchGroups()
-	if err != nil {
-		return SearchResult{}, err
-	}
-	result := SearchResult{GroupsTotal: len(groups)}
-	query = strings.ToLower(strings.TrimSpace(query))
-	seen := map[string]bool{}
-	for _, group := range groups {
-		if err := ctx.Err(); err != nil {
-			return finishSearch(result, err)
-		}
-		tles, meta, err := s.FetchGroupTLEs(ctx, group.Name)
-		if err != nil {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %v", group.Name, err))
-			continue
-		}
-		result.GroupsCovered++
-		if meta.Warning != "" {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %s", group.Name, meta.Warning))
-		}
-		for _, tle := range tles {
-			if query != "" && !strings.Contains(strings.ToLower(tle.Name), query) && !strings.Contains(strings.ToLower(tle.NoradID), query) {
-				continue
-			}
-			key := canonicalNoradID(tle.NoradID)
-			if key == "" {
-				key = tle.NoradID
-			}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			result.TLEs = append(result.TLEs, tle)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return finishSearch(result, err)
-	}
-	if result.GroupsCovered == 0 && result.GroupsTotal > 0 {
-		return result, fmt.Errorf("search could not fetch any satellite groups")
-	}
-	return result, nil
-}
-
 func (s *Store) FetchGroupTLEs(ctx context.Context, groupName string) ([]tle.TLE, FetchMeta, error) {
 	config, err := ReadCelestrakConfig()
 	if err != nil {
@@ -267,6 +213,15 @@ func (s *Store) SearchElements(ctx context.Context, query string) (ElementSearch
 	if err != nil {
 		return ElementSearchResult{}, err
 	}
+	return SearchElements(ctx, groups, query, s.FetchGroupElements)
+}
+
+// SearchElements scans groups through fetchGroup, so every source shares one
+// search policy: names and catalog IDs match case-insensitively, the first
+// record per canonical catalog ID wins, a group that fails is reported as a
+// warning while the rest still count, and a deadline keeps partial results
+// once at least one group was covered. Explicit cancellation returns an error.
+func SearchElements(ctx context.Context, groups []Group, query string, fetchGroup func(context.Context, string) ([]elements.Record, FetchMeta, error)) (ElementSearchResult, error) {
 	result := ElementSearchResult{GroupsTotal: len(groups)}
 	query = strings.ToLower(strings.TrimSpace(query))
 	seen := map[string]bool{}
@@ -274,7 +229,7 @@ func (s *Store) SearchElements(ctx context.Context, query string) (ElementSearch
 		if err := ctx.Err(); err != nil {
 			return finishElementSearch(result, err)
 		}
-		records, meta, err := s.FetchGroupElements(ctx, group.Name)
+		records, meta, err := fetchGroup(ctx, group.Name)
 		if err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("%s: %v", group.Name, err))
 			continue
@@ -307,13 +262,6 @@ func (s *Store) SearchElements(ctx context.Context, query string) (ElementSearch
 
 // A deadline returns partial coverage if at least one group was loaded. Explicit
 // cancellation always returns an error, even when earlier groups succeeded.
-func finishSearch(result SearchResult, err error) (SearchResult, error) {
-	if errors.Is(err, context.DeadlineExceeded) && result.GroupsCovered > 0 {
-		result.Warnings = append(result.Warnings, "search deadline exceeded; results are partial")
-		return result, nil
-	}
-	return result, err
-}
 func finishElementSearch(result ElementSearchResult, err error) (ElementSearchResult, error) {
 	if errors.Is(err, context.DeadlineExceeded) && result.GroupsCovered > 0 {
 		result.Warnings = append(result.Warnings, "search deadline exceeded; results are partial")

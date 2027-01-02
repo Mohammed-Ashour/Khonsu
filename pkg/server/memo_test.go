@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -383,5 +384,126 @@ func TestFormatAgeUsesDaysForOldElements(t *testing.T) {
 		if got := formatAge(tt.age); got != tt.want {
 			t.Errorf("formatAge(%v) = %q, want %q", tt.age, got, tt.want)
 		}
+	}
+}
+
+func waitForPendingLoads(t *testing.T, memo *memoSource, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		memo.mu.Lock()
+		pending := len(memo.inFlight)
+		memo.mu.Unlock()
+		if pending == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pending loads = %d, want %d", pending, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestPendingLoadsAreBoundedAndExcessColdRequestsAreRetryable(t *testing.T) {
+	release := make(chan struct{})
+	live := &fakeLive{block: release}
+	memo := newMemoSource(context.Background(), live, time.Hour)
+	memo.pendingLimit = 3
+	var wg sync.WaitGroup
+	for _, id := range []string{"1", "2", "3"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, _ = memo.FetchElementByNorad(context.Background(), id)
+		}()
+	}
+	waitForPendingLoads(t, memo, 3)
+	// A fourth distinct cold ID is rejected as retryable and adds no pending state.
+	_, _, err := memo.FetchElementByNorad(context.Background(), "4")
+	var retry retryLater
+	if !errors.As(err, &retry) || retry.status != http.StatusTooManyRequests || retry.retryAfter <= 0 {
+		t.Fatalf("error = %v, want a retryable %d", err, http.StatusTooManyRequests)
+	}
+	memo.mu.Lock()
+	pending := len(memo.inFlight)
+	memo.mu.Unlock()
+	if pending != 3 {
+		t.Fatalf("pending loads = %d, want bounded at 3", pending)
+	}
+	// Cached entries keep being served while the queue is full.
+	memo.mu.Lock()
+	memo.storeElement("25544", memoEntry[elements.Record]{elements.Record{CatalogID: "25544", Name: "cached"}, catalog.FetchMeta{FetchedAt: time.Now()}})
+	memo.mu.Unlock()
+	if record, _, err := memo.FetchElementByNorad(context.Background(), "25544"); err != nil || record.Name != "cached" {
+		t.Fatalf("cached record = %+v, err = %v", record, err)
+	}
+	close(release)
+	wg.Wait()
+	if _, calls := live.counts(); calls != 3 {
+		t.Fatalf("provider calls = %d, want 3: the rejected ID never reached the provider", calls)
+	}
+	memo.mu.Lock()
+	pending = len(memo.inFlight)
+	memo.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("pending loads after release = %d, want 0", pending)
+	}
+	// Once the queue drains, cold loads are accepted again.
+	if _, _, err := memo.FetchElementByNorad(context.Background(), "5"); err != nil {
+		t.Fatalf("after drain: %v", err)
+	}
+}
+
+func TestFullLoadQueueAnswersRetryableStatus(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	live := &fakeLive{block: release}
+	memo := newMemoSource(context.Background(), live, time.Hour)
+	memo.pendingLimit = 1
+	go func() { _, _, _ = memo.FetchElementByNorad(context.Background(), "1") }()
+	waitForPendingLoads(t, memo, 1)
+	recorder := httptest.NewRecorder()
+	newHandler(memo).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/report?norad_id=2", nil))
+	wantRetry := strconv.Itoa(int(loadRetryAfter / time.Second))
+	if recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") != wantRetry {
+		t.Fatalf("status = %d, headers = %v", recorder.Code, recorder.Header())
+	}
+}
+
+func TestMemoSearchMatchesNamesAndCatalogIDsCaseInsensitively(t *testing.T) {
+	live := &fakeLive{group: []elements.Record{{CatalogID: "AB123", Name: "Mixed Case"}}}
+	memo := newMemoSource(context.Background(), live, time.Hour)
+	// Catalog ID matching used to be case-sensitive in the memo, unlike the
+	// store and the local file source; all sources now share one policy.
+	for _, query := range []string{"ab123", "AB123", "mixed case", "MIXED"} {
+		result, err := memo.SearchElements(context.Background(), query)
+		if err != nil || len(result.Records) != 1 {
+			t.Errorf("query %q: result = %+v, err = %v", query, result, err)
+		}
+	}
+	if result, err := memo.SearchElements(context.Background(), "other"); err != nil || len(result.Records) != 0 {
+		t.Errorf("query other: result = %+v, err = %v", result, err)
+	}
+}
+
+func TestExpiredSavedElementWhenNoRefreshCouldStart(t *testing.T) {
+	// A full load queue skips the refresh entirely: the saved entry is
+	// still served, but the warning must not blame a refresh that never ran.
+	saved := elements.Record{CatalogID: "25544", Name: "saved"}
+	live := &fakeLive{savedElement: &saved, savedAge: 24 * time.Hour}
+	memo := newMemoSource(context.Background(), live, time.Hour)
+	memo.pendingLimit = 0
+	record, meta, err := memo.FetchElementByNorad(context.Background(), "25544")
+	if err != nil || record.Name != "saved" {
+		t.Fatalf("record=%+v err=%v", record, err)
+	}
+	if !meta.Stale || meta.Warning == "" {
+		t.Fatalf("meta = %+v", meta)
+	}
+	if strings.Contains(meta.Warning, "refresh failed") {
+		t.Fatalf("warning blames a refresh that never ran: %q", meta.Warning)
+	}
+	if _, calls := live.counts(); calls != 0 {
+		t.Fatalf("provider calls = %d, want 0", calls)
 	}
 }
