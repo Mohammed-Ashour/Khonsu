@@ -315,6 +315,43 @@ func TestInvalidRequestShapes(t *testing.T) {
 	}
 }
 
+func TestInvalidIDIsNeverEchoed(t *testing.T) {
+	s := newTestServer(t)
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"invalid id with missing method", `{"jsonrpc":"2.0","id":{}}`},
+		{"invalid id with wrong version", `{"jsonrpc":"1.0","id":true,"method":"ping"}`},
+		{"invalid id with otherwise valid request", `{"jsonrpc":"2.0","id":[],"method":"ping"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, write := s.Handle(context.Background(), []byte(tc.input))
+			if !write {
+				t.Fatal("invalid request must produce a response")
+			}
+			m := decodeResponse(t, string(resp))
+			if id, present := m["id"]; !present || id != nil {
+				t.Fatalf("response id = %v (present=%v), want explicit null for an invalid request id", id, present)
+			}
+			errObj, ok := m["error"].(map[string]any)
+			if !ok {
+				t.Fatalf("must carry an error member: %v", m)
+			}
+			if code, _ := errObj["code"].(float64); int(code) != codeInvalidRequest {
+				t.Fatalf("error code = %v, want %d", errObj["code"], codeInvalidRequest)
+			}
+		})
+	}
+	// A valid id is still echoed when another part of the request is invalid.
+	resp, _ := s.Handle(context.Background(), []byte(`{"jsonrpc":"1.0","id":7,"method":"ping"}`))
+	m := decodeResponse(t, string(resp))
+	if id, _ := m["id"].(float64); int(id) != 7 {
+		t.Fatalf("valid id must be echoed on a wrong-version request, got %v", m["id"])
+	}
+}
+
 func TestInvalidParamsWrongType(t *testing.T) {
 	s := newTestServer(t)
 	cases := []struct {

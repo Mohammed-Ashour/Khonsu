@@ -131,11 +131,18 @@ func (s *Server) Handle(ctx context.Context, raw []byte) (response []byte, write
 		}
 		return errorResponse(nil, &rpcError{Code: codeParseError, Message: "Parse error"}), true
 	}
+	// An invalid id (object, array, boolean) cannot be echoed back, so every
+	// error response below carries null instead; a valid id is echoed even
+	// when another part of the request is invalid.
+	id := req.ID
+	if !validID(id) {
+		id = nil
+	}
 	if req.JSONRPC != "2.0" {
-		return errorResponse(req.ID, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
+		return errorResponse(id, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
 	}
 	if req.Method == "" {
-		return errorResponse(req.ID, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
+		return errorResponse(id, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true
 	}
 	if !validID(req.ID) {
 		return errorResponse(nil, &rpcError{Code: codeInvalidRequest, Message: "Invalid Request"}), true

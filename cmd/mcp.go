@@ -20,11 +20,12 @@ func init() {
 		// diagnostics to the error stream instead of the default help
 		// printer, which writes to stdout.
 		OnUsageError: func(ctx context.Context, c *cli.Command, err error, isSubcommand bool) error {
+			// The returned error is printed by the CLI's exit handling, so
+			// only the usage hint is written here to avoid duplicating it.
 			w := c.ErrWriter
 			if w == nil {
 				w = os.Stderr
 			}
-			fmt.Fprintf(w, "khonsu mcp: %v\n", err)
 			fmt.Fprintln(w, "usage: khonsu mcp   (speaks JSON-RPC 2.0 over stdio; takes no flags)")
 			return err
 		},

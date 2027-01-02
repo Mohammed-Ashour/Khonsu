@@ -18,3 +18,14 @@ usage: khonsu mcp   (speaks JSON-RPC 2.0 over stdio; takes no flags)
 flag provided but not defined: -bogus-flag
 
 --- full test suite: go test ./... all packages ok; gofmt clean; go vet clean ---
+
+=== round-3 fixes: invalid-id normalization + usage-error dedup ===
+--- combined invalidity (invalid id must never be echoed; valid id still echoed) ---
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-32600,"message":"Invalid Request"}}
+--- usage error: exit=1, stdout 0 bytes, stderr shows each message once ---
+exit=1 stdout_bytes=0
+usage: khonsu mcp   (speaks JSON-RPC 2.0 over stdio; takes no flags)
+flag provided but not defined: -bogus-flag
